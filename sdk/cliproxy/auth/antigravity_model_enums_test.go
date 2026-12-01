@@ -1218,6 +1218,9 @@ func TestClearStaleRouteAntigravityModelEnumSnapshotWithStatus(t *testing.T) {
 			modeName = "bolt_kv"
 		}
 		t.Run(modeName, func(t *testing.T) {
+			// Create the temp dir first: cleanups run last-in first-out, so the KV
+			// store must close before the dir is removed (Windows cannot delete open files).
+			kvDir := t.TempDir()
 			if errShutdown := kvstore.ShutdownLocal(); errShutdown != nil {
 				t.Fatal(errShutdown)
 			}
@@ -1228,7 +1231,7 @@ func TestClearStaleRouteAntigravityModelEnumSnapshotWithStatus(t *testing.T) {
 			})
 
 			if useKV {
-				if errConfigure := kvstore.ConfigureLocal(true, filepath.Join(t.TempDir(), "force-clear.db")); errConfigure != nil {
+				if errConfigure := kvstore.ConfigureLocal(true, filepath.Join(kvDir, "force-clear.db")); errConfigure != nil {
 					t.Fatalf("ConfigureLocal() error = %v", errConfigure)
 				}
 			}
@@ -1326,6 +1329,9 @@ func TestClearStaleRouteAntigravityModelEnumSnapshotIfCurrent_AbortsOnProxySwitc
 			modeName = "bolt_kv"
 		}
 		t.Run(modeName, func(t *testing.T) {
+			// Create the temp dir first: cleanups run last-in first-out, so the KV
+			// store must close before the dir is removed (Windows cannot delete open files).
+			kvDir := t.TempDir()
 			if errShutdown := kvstore.ShutdownLocal(); errShutdown != nil {
 				t.Fatal(errShutdown)
 			}
@@ -1335,7 +1341,7 @@ func TestClearStaleRouteAntigravityModelEnumSnapshotIfCurrent_AbortsOnProxySwitc
 				}
 			})
 			if useKV {
-				if errConfigure := kvstore.ConfigureLocal(true, filepath.Join(t.TempDir(), "proxy-switch-back.db")); errConfigure != nil {
+				if errConfigure := kvstore.ConfigureLocal(true, filepath.Join(kvDir, "proxy-switch-back.db")); errConfigure != nil {
 					t.Fatalf("ConfigureLocal() error = %v", errConfigure)
 				}
 			}
