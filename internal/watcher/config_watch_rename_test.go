@@ -17,6 +17,24 @@ func testConfigYAML(port int, authDir string) string {
 	return fmt.Sprintf("port: %d\nauth-dir: %q\nserver:\n  server-id: \"11111111-1111-4111-8111-111111111111\"\n", port, authDir)
 }
 
+// removeFileEventually retries os.Remove until it succeeds or timeout elapses.
+// On Windows a file cannot be deleted while another handle has it open, and the
+// watcher briefly opens auth files to reload them after each write event.
+func removeFileEventually(t *testing.T, path string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		errRemove := os.Remove(path)
+		if errRemove == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("failed to remove %s: %v", path, errRemove)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func replaceConfigByRename(t *testing.T, configPath, body string) {
 	t.Helper()
 	tmpFile, errCreate := os.CreateTemp(filepath.Dir(configPath), ".config-replace-*.yaml")
@@ -259,9 +277,7 @@ func TestConfigWatchSharedDirMixedRelativeAndAbsolutePaths(t *testing.T) {
 		t.Fatalf("expected updated label v2@example.com, got %+v", updated.Auth)
 	}
 
-	if errRemove := os.Remove(credPath); errRemove != nil {
-		t.Fatalf("failed to remove auth file: %v", errRemove)
-	}
+	removeFileEventually(t, credPath, 3*time.Second)
 	waitForAuthUpdate(t, queue, AuthUpdateActionDelete, "mixed-cred.json", 3*time.Second)
 
 	// Atomic rename of the relative config path in the shared directory must also reload.
