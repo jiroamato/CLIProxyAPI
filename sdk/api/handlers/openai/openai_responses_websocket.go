@@ -131,6 +131,9 @@ type responsesWebsocketWriter struct {
 	conn    *websocket.Conn
 	writeMu sync.Mutex
 	closing atomic.Bool
+	// pinging is set while a keepalive Ping owns writeMu. A Ping blocked on the
+	// network is a sign of a stalled client, so terminal closes interrupt it.
+	pinging atomic.Bool
 }
 
 func newResponsesWebsocketWriter(conn *websocket.Conn) *responsesWebsocketWriter {
@@ -191,6 +194,8 @@ func (w *responsesWebsocketWriter) writePing() error {
 	if w.closing.Load() {
 		return websocket.ErrCloseSent
 	}
+	w.pinging.Store(true)
+	defer w.pinging.Store(false)
 	return w.conn.WriteControl(websocket.PingMessage, nil, time.Time{})
 }
 
@@ -287,7 +292,7 @@ func (w *responsesWebsocketWriter) closeWithCloseFrame(closeCode int, closeReaso
 	if !w.closing.CompareAndSwap(false, true) {
 		return false, nil
 	}
-	if !w.writeMu.TryLock() {
+	if !w.lockForTerminalWrite() {
 		return false, w.conn.Close()
 	}
 	defer w.writeMu.Unlock()
@@ -301,6 +306,24 @@ func (w *responsesWebsocketWriter) closeWithCloseFrame(closeCode int, closeReaso
 	return true, errClose
 }
 
+// lockForTerminalWrite acquires writeMu for a terminal frame after closing was
+// claimed. A data frame write in progress is allowed to finish first, so a
+// terminal error that arrives while an earlier event is being written follows
+// that event instead of tearing the socket down mid-write. Closing was already
+// claimed, so no further data or Ping writes start after it. When a Ping owns
+// writeMu, it reports false and the caller closes the socket so a Ping stuck
+// on a stalled client cannot hold the session open.
+func (w *responsesWebsocketWriter) lockForTerminalWrite() bool {
+	if w.writeMu.TryLock() {
+		return true
+	}
+	if w.pinging.Load() {
+		return false
+	}
+	w.writeMu.Lock()
+	return true
+}
+
 func (w *responsesWebsocketWriter) closeWithPayload(payload []byte) (bool, error) {
 	return w.closeWithPayloadAndCloseFrame(payload, 0, "")
 }
@@ -312,7 +335,7 @@ func (w *responsesWebsocketWriter) closeWithPayloadAndCloseFrame(payload []byte,
 	if !w.closing.CompareAndSwap(false, true) {
 		return false, nil
 	}
-	if !w.writeMu.TryLock() {
+	if !w.lockForTerminalWrite() {
 		return false, w.conn.Close()
 	}
 	defer w.writeMu.Unlock()
