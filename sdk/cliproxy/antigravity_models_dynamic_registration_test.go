@@ -4889,18 +4889,16 @@ func TestAntigravityStaleClearAbortsWhenAuthSwitchedBackToProxyA(t *testing.T) {
 	t.Setenv("USE_AICODE", "")
 	t.Setenv("AICODE_ENDPOINT_URL", "http://aicode-switchback-race.invalid")
 
-	// Create the temp dir first: cleanups run last-in first-out, so the KV
-	// store must close before the dir is removed (Windows cannot delete open files).
-	kvDir := t.TempDir()
 	if errShutdown := kvstore.ShutdownLocal(); errShutdown != nil {
 		t.Fatal(errShutdown)
 	}
+	kvPath := filepath.Join(t.TempDir(), "switchback-race.db")
 	t.Cleanup(func() {
 		if errShutdown := kvstore.ShutdownLocal(); errShutdown != nil {
 			t.Error(errShutdown)
 		}
 	})
-	if errConfigure := kvstore.ConfigureLocal(true, filepath.Join(kvDir, "switchback-race.db")); errConfigure != nil {
+	if errConfigure := kvstore.ConfigureLocal(true, kvPath); errConfigure != nil {
 		t.Fatalf("ConfigureLocal() error = %v", errConfigure)
 	}
 
@@ -5010,18 +5008,16 @@ func TestAntigravityDisabledGenerationLowerBoundPersistsAfterReenable(t *testing
 	t.Setenv("USE_AICODE", "")
 	t.Setenv("AICODE_ENDPOINT_URL", "")
 
-	// Create the temp dir first: cleanups run last-in first-out, so the KV
-	// store must close before the dir is removed (Windows cannot delete open files).
-	kvDir := t.TempDir()
 	if errShutdown := kvstore.ShutdownLocal(); errShutdown != nil {
 		t.Fatal(errShutdown)
 	}
+	kvPath := filepath.Join(t.TempDir(), "disable-fence-reenable.db")
 	t.Cleanup(func() {
 		if errShutdown := kvstore.ShutdownLocal(); errShutdown != nil {
 			t.Error(errShutdown)
 		}
 	})
-	if errConfigure := kvstore.ConfigureLocal(true, filepath.Join(kvDir, "disable-fence-reenable.db")); errConfigure != nil {
+	if errConfigure := kvstore.ConfigureLocal(true, kvPath); errConfigure != nil {
 		t.Fatalf("ConfigureLocal() error = %v", errConfigure)
 	}
 
