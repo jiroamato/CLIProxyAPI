@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -445,7 +446,11 @@ func TestRevokeAndTokenStorageRoundTrip(t *testing.T) {
 	if loaded == nil || loaded.Nonce != "n-1" || loaded.JWK == nil || loaded.JWK.D != jwk.D {
 		t.Fatalf("ExtractDPoPConfig mismatch: %+v", loaded)
 	}
-	if info, errStat := os.Stat(path); errStat != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("credential file perm = %v (err=%v), want 0600", info.Mode().Perm(), errStat)
+	info, errStat := os.Stat(path)
+	if errStat != nil {
+		t.Fatalf("Stat: %v", errStat)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("credential file perm = %v, want 0600", info.Mode().Perm())
 	}
 }
