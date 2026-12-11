@@ -119,6 +119,32 @@ func readServerTunnelBinary(t *testing.T, conn *websocket.Conn) wstunnel.DataFra
 	return view
 }
 
+// waitServerTunnelVisible drains the client's topology stream until uuid shows up,
+// failing on any other server. The hub registers a peer after its upgrade response,
+// so a server dialed just before the client can arrive in the initial server_list
+// or a later server_online.
+func waitServerTunnelVisible(t *testing.T, conn *websocket.Conn, uuid string) ojson.Result {
+	t.Helper()
+	for {
+		frame := readServerTunnelJSON(t, conn)
+		var servers []ojson.Result
+		switch frame.Get("type").String() {
+		case wstunnel.ControlTypeServerList:
+			servers = frame.Get("servers").Array()
+		case wstunnel.ControlTypeServerOnline:
+			servers = []ojson.Result{frame.Get("server")}
+		default:
+			t.Fatalf("unexpected frame while waiting for %s: %s", uuid, frame.Raw)
+		}
+		if len(servers) > 1 || (len(servers) == 1 && servers[0].Get("uuid").String() != uuid) {
+			t.Fatalf("unexpected servers while waiting for %s: %s", uuid, frame.Raw)
+		}
+		if len(servers) == 1 {
+			return servers[0]
+		}
+	}
+}
+
 func TestServerWebsocketTunnel_EndToEndAndTenantIsolation(t *testing.T) {
 	cfg := &config.Config{
 		SDKConfig: config.SDKConfig{
@@ -150,12 +176,17 @@ func TestServerWebsocketTunnel_EndToEndAndTenantIsolation(t *testing.T) {
 	_ = dialServerTunnelWithType(t, httpSrv.URL, "tenant-b", wstunnel.RoleServer, "srv-b1", "Server B1", "cpa-cloud")
 
 	cliA := dialServerTunnel(t, httpSrv.URL, "tenant-a", wstunnel.RoleClient, "cli-a1", "Client A1")
-	initList := readServerTunnelJSON(t, cliA)
-	if initList.Get("type").String() != wstunnel.ControlTypeServerList ||
-		initList.Get("servers.#").Int() != 1 ||
-		initList.Get("servers.0.uuid").String() != "srv-a1" ||
-		initList.Get("servers.0.type").String() != "cpa-desktop" {
-		t.Fatalf("unexpected initial server_list: %s", initList.Raw)
+	if gotA1 := waitServerTunnelVisible(t, cliA, "srv-a1"); gotA1.Get("type").String() != "cpa-desktop" {
+		t.Fatalf("unexpected srv-a1 descriptor: %s", gotA1.Raw)
+	}
+	if errWrite := cliA.WriteMessage(websocket.TextMessage, []byte(`{"type":"list_servers","request_id":"r1"}`)); errWrite != nil {
+		t.Fatalf("cliA list_servers error = %v", errWrite)
+	}
+	tenantAList := readServerTunnelJSON(t, cliA)
+	if tenantAList.Get("type").String() != wstunnel.ControlTypeServerList ||
+		tenantAList.Get("servers.#").Int() != 1 ||
+		tenantAList.Get("servers.0.uuid").String() != "srv-a1" {
+		t.Fatalf("tenant-a server_list leaked or wrong: %s", tenantAList.Raw)
 	}
 
 	srvA2 := dialServerTunnelWithType(t, httpSrv.URL, "tenant-a", wstunnel.RoleServer, "srv-a2", "Server A2", "build-runner")
