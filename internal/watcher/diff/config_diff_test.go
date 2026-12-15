@@ -1043,3 +1043,32 @@ func TestBuildConfigChangeDetails_MetaConnectionPool(t *testing.T) {
 	expectContains(t, changes, `meta.connection-pool.idle-conn-timeout: "90s" -> "120s"`)
 	expectContains(t, changes, "meta.connection-pool.max-idle-conns-per-host: 2 -> 4")
 }
+
+func TestBuildConfigChangeDetails_EmptyListsNilVsEmptyAreUnchanged(t *testing.T) {
+	oldCfg := &config.Config{}
+	newCfg := &config.Config{
+		Payload: config.PayloadConfig{
+			Default:     []config.PayloadRule{},
+			DefaultRaw:  []config.PayloadRule{},
+			Override:    []config.PayloadRule{},
+			OverrideRaw: []config.PayloadRule{},
+			Replace:     []config.PayloadReplaceRule{},
+			Filter:      []config.PayloadFilterRule{},
+		},
+		Codex: config.CodexConfig{LiveMediaRelay: config.CodexLiveMediaRelayConfig{
+			ICEServers: []config.CodexLiveICEServer{},
+		}},
+	}
+
+	for _, tc := range []struct {
+		name     string
+		old, new *config.Config
+	}{
+		{name: "nil to empty", old: oldCfg, new: newCfg},
+		{name: "empty to nil", old: newCfg, new: oldCfg},
+	} {
+		if details := BuildConfigChangeDetails(tc.old, tc.new); len(details) != 0 {
+			t.Fatalf("%s: expected no change entries, got %v", tc.name, details)
+		}
+	}
+}
