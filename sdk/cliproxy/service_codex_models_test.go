@@ -103,6 +103,35 @@ func TestRegisterModelsForAuthCodexConfigurationUpdate(t *testing.T) {
 	}
 }
 
+func TestModelFamilyAPIKeySuffixFallback(t *testing.T) {
+	models := buildCodexConfigModels(&config.CodexKey{Models: []internalconfig.CodexModel{
+		{Name: "claude-opus-5-5", Alias: "my-fast(low)"},
+		{Name: "kimi-k2", Alias: "my-fast"},
+		{Name: "kimi-k2", Alias: "my-fast(medium)"},
+		{Name: "kimi-k2", Alias: "other"},
+		{Name: "claude-opus-5-5", Alias: "other(low)"},
+	}})
+	reg := internalregistry.GetGlobalRegistry()
+	reg.RegisterClient(t.Name(), "codex", models)
+	t.Cleanup(func() { reg.UnregisterClient(t.Name()) })
+
+	listed := make(map[string]bool)
+	for _, model := range reg.GetPublicModels("openai") {
+		listed[model["id"].(string)] = true
+	}
+	for id, want := range map[string]bool{
+		"my-fast": false, "my-fast(low)": false, "my-fast(medium)": true,
+		"other": true, "other(low)": false,
+	} {
+		if allowed := reg.CodexModelAllowed(id); allowed != want || listed[id] != want {
+			t.Errorf("%q listed = %v, allowed = %v, want %v", id, listed[id], allowed, want)
+		}
+	}
+	if reg.CodexModelAllowed("my-fast(high)") || !reg.CodexModelAllowed("other(high)") {
+		t.Error("unconfigured suffixes should follow the first base mapping")
+	}
+}
+
 func TestRegisterModelsForAuthCodexAPIKeyModels(t *testing.T) {
 	defaultModels := internalregistry.GetCodexProModels()
 	if len(defaultModels) == 0 {

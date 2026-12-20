@@ -2,6 +2,32 @@ package registry
 
 import "testing"
 
+func TestModelFamilyAliasTargets(t *testing.T) {
+	for _, tc := range []struct{ target, family string }{
+		{"claude3-opus", "claude"},
+		{"gemini4-neon", "gemini"},
+		{"bedrock:anthropic.claude-sonnet-5", "claude"},
+		{"geminix", ""},
+		{"gemini4you", ""},
+		{"opus-mt-en-de", ""},
+		{"not-claude", ""},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			r := newTestModelRegistry()
+			r.RegisterClient("a", "compat", []*ModelInfo{{ID: "assistant", AliasTargets: []string{tc.target}}})
+			for _, client := range []string{"openai", "claude", "gemini"} {
+				want := tc.family == "" || tc.family == client
+				if listed := len(r.GetPublicModels(client)) == 1; listed != want {
+					t.Errorf("%s listed alias = %v, want %v", client, listed, want)
+				}
+			}
+			if allowed := r.CodexModelAllowed("assistant"); allowed != (tc.family == "") {
+				t.Errorf("Codex allowed alias = %v, want %v", allowed, tc.family == "")
+			}
+		})
+	}
+}
+
 func TestModelFamilyLiveAliases(t *testing.T) {
 	r := newTestModelRegistry()
 	check := func(visible bool) {
