@@ -698,8 +698,7 @@ func applyModelPrefixes(models []*ModelInfo, prefix string, forceModelPrefix boo
 }
 
 type modelEntry interface {
-	GetName() string
-	GetAlias() string
+	coreauth.ModelAliasEntry
 	GetDisplayName() string
 	GetThinking() *registry.ThinkingSupport
 }
@@ -823,6 +822,7 @@ func buildConfigModels[T modelEntry](models []T, ownedBy, modelType, metadataCha
 	if len(models) == 0 {
 		return nil
 	}
+	lookup := coreauth.CompileAPIKeyModelLookup(models)
 	now := time.Now().Unix()
 	out := make([]*ModelInfo, 0, len(models))
 	seen := make(map[string]struct{}, len(models))
@@ -839,6 +839,9 @@ func buildConfigModels[T modelEntry](models []T, ownedBy, modelType, metadataCha
 			continue
 		}
 		seen[key] = struct{}{}
+		if target := lookup(alias); target != "" && target != info.MetadataModelID {
+			info.AliasTargets = []string{target}
+		}
 		if model.GetThinking() != nil {
 			info.ExplicitThinking = true
 		}

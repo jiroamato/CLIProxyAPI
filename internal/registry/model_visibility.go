@@ -13,7 +13,7 @@ func baseModelID(id string) string {
 func exclusiveModelFamily(id string) string {
 	id = baseModelID(id)
 	name := strings.ToLower(strings.TrimSpace(id[strings.LastIndexByte(id, '/')+1:]))
-	if prefix, model, ok := strings.Cut(name, "anthropic."); ok && (prefix == "" || strings.HasSuffix(prefix, ".")) {
+	if prefix, model, ok := strings.Cut(name, "anthropic."); ok && (prefix == "" || strings.HasSuffix(prefix, ".") || strings.HasSuffix(prefix, ":")) {
 		name = model
 	}
 	family, version := name, ""
@@ -21,14 +21,14 @@ func exclusiveModelFamily(id string) string {
 		family, version = name[:i], name[i+1:]
 	}
 	switch family {
-	case "claude":
-		return "claude"
 	case "opus", "sonnet", "haiku", "fable", "mythos":
 		if name == family || (version != "" && version[0] >= '0' && version[0] <= '9') {
 			return "claude"
 		}
-	case "gemini":
-		return "gemini"
+	}
+	family = strings.TrimRight(family, "0123456789")
+	if family == "claude" || family == "gemini" {
+		return family
 	}
 	return ""
 }

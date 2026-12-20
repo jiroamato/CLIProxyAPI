@@ -27,12 +27,21 @@ func lookupAPIKeyUpstreamModel(routing *apiKeyModelRoutingSnapshot, authID, requ
 	if authID == "" {
 		return ""
 	}
-	requestedModel = strings.TrimSpace(requestedModel)
-	if requestedModel == "" {
-		return ""
+	return lookupAPIKeyModelAlias(routing.aliases[authID], requestedModel)
+}
+
+// CompileAPIKeyModelLookup resolves catalog IDs with the same precedence as API-key dispatch.
+func CompileAPIKeyModelLookup[T ModelAliasEntry](models []T) func(string) string {
+	byAlias := make(map[string]string, len(models))
+	compileAPIKeyModelAliasForModels(byAlias, models)
+	return func(requestedModel string) string {
+		return lookupAPIKeyModelAlias(byAlias, requestedModel)
 	}
-	byAlias := routing.aliases[authID]
-	if len(byAlias) == 0 {
+}
+
+func lookupAPIKeyModelAlias(byAlias map[string]string, requestedModel string) string {
+	requestedModel = strings.TrimSpace(requestedModel)
+	if requestedModel == "" || len(byAlias) == 0 {
 		return ""
 	}
 	keys := []string{strings.ToLower(requestedModel)}
