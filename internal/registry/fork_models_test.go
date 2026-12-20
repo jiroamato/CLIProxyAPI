@@ -52,7 +52,7 @@ func TestForkModelsCatalogIsValid(t *testing.T) {
 
 func TestEmbeddedCatalogIncludesForkModels(t *testing.T) {
 	restoreModelsCatalog(t)
-	if err := loadModelsFromBytes(embeddedModelsJSON, "embed"); err != nil {
+	if _, err := publishCatalogBytes(embeddedModelsJSON); err != nil {
 		t.Fatal(err)
 	}
 	ids := claudeModelIDs()
