@@ -999,25 +999,19 @@ func codexRequestModel(body []byte) (string, bool) {
 	return strings.TrimSpace(model.String()), duplicate
 }
 
-func codexModelError(model string, duplicate bool) *interfaces.ErrorMessage {
+func codexModelError(c *gin.Context, model string, duplicate bool) *interfaces.ErrorMessage {
 	if duplicate {
 		return &interfaces.ErrorMessage{
 			StatusCode: http.StatusBadRequest,
 			Error:      fmt.Errorf("duplicate model field in Codex request"),
 		}
 	}
-	if registry.GetGlobalRegistry().CodexModelAllowed(model) {
-		return nil
-	}
-	return &interfaces.ErrorMessage{
-		StatusCode: http.StatusBadRequest,
-		Error:      fmt.Errorf("model %q is not available to Codex", model),
-	}
+	return handlers.RequireCodexModel(c, model)
 }
 
 func rejectCodexModel(h *handlers.BaseAPIHandler, c *gin.Context, body []byte) bool {
 	model, duplicate := codexRequestModel(body)
-	if errMsg := codexModelError(h.ResolveRequestedModelName(model), duplicate); errMsg != nil {
+	if errMsg := codexModelError(c, h.ResolveRequestedModelName(model), duplicate); errMsg != nil {
 		c.JSON(errMsg.StatusCode, handlers.ErrorResponse{
 			Error: handlers.ErrorDetail{Message: errMsg.Error.Error(), Type: "invalid_request_error"},
 		})

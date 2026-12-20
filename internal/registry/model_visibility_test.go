@@ -46,6 +46,13 @@ func TestModelFamilyLiveAliases(t *testing.T) {
 	check(false)
 	r.UnregisterClient("c")
 	check(true)
+	r.RegisterClient("d", "compat", []*ModelInfo{{ID: "Shared", MetadataModelID: "gemini-4"}})
+	check(false)
+	if r.CodexModelAllowed("SHARED(high)") {
+		t.Error("a second credential matches the base alias regardless of case")
+	}
+	r.UnregisterClient("d")
+	check(true)
 }
 
 func TestModelFamilySuffixRoutes(t *testing.T) {

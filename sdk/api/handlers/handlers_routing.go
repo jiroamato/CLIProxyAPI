@@ -324,9 +324,34 @@ func (h *BaseAPIHandler) providersForExecution(modelName, originalRequestedModel
 	providers, model, errMsg := h.getRequestDetailsWithOptions(modelName, allowImageModel, execOptions.AllowSpeechModel)
 	if len(requestContexts) > 0 && h != nil && h.AuthManager != nil && errMsg != nil && errMsg.StatusCode == http.StatusBadRequest && len(RegisteredModelProviders(modelName, thinking.ParseSuffix(modelName).ModelName)) == 0 {
 		h.AuthManager.EnsureLazyAntigravityCatalog(requestContexts[0], modelName)
-		return h.getRequestDetailsWithOptions(modelName, allowImageModel, execOptions.AllowSpeechModel)
+		providers, model, errMsg = h.getRequestDetailsWithOptions(modelName, allowImageModel, execOptions.AllowSpeechModel)
+	}
+	if errMsg == nil && model != modelName && len(requestContexts) > 0 && requestContexts[0] != nil {
+		if c, ok := requestContexts[0].Value("gin").(*gin.Context); ok && c != nil && c.GetBool(codexModelFilterKey) {
+			errMsg = validateCodexModel(model)
+		}
 	}
 	return providers, model, errMsg
+}
+
+const codexModelFilterKey = "cliproxy.codexModelFilter"
+
+// RequireCodexModel checks the request and keeps the same restriction if auto resolves again at dispatch.
+func RequireCodexModel(c *gin.Context, model string) *interfaces.ErrorMessage {
+	if c != nil {
+		c.Set(codexModelFilterKey, true)
+	}
+	return validateCodexModel(model)
+}
+
+func validateCodexModel(model string) *interfaces.ErrorMessage {
+	if registry.GetGlobalRegistry().CodexModelAllowed(model) {
+		return nil
+	}
+	return &interfaces.ErrorMessage{
+		StatusCode: http.StatusBadRequest,
+		Error:      fmt.Errorf("model %q is not available to Codex", model),
+	}
 }
 
 // ResolveRequestedModelName resolves the special "auto" model name while respecting

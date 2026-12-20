@@ -14,6 +14,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/home"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 func TestModelFamilyCatalogs(t *testing.T) {
@@ -90,6 +91,15 @@ func TestModelFamilyCatalogs(t *testing.T) {
 	}
 }
 
+type modelFamilyRefreshRouter func()
+
+func (modelFamilyRefreshRouter) HasModelRouters() bool { return true }
+
+func (r modelFamilyRefreshRouter) RouteModel(context.Context, pluginapi.ModelRouteRequest) (pluginapi.ModelRouteResponse, bool) {
+	r()
+	return pluginapi.ModelRouteResponse{}, false
+}
+
 func TestModelFamilyRequests(t *testing.T) {
 	server := newTestServer(t)
 	exec := &serverResponsesWebsocketCaptureExecutor{}
@@ -130,7 +140,19 @@ func TestModelFamilyRequests(t *testing.T) {
 		post("/v1/chat/completions", "gemini-4", ua, true, 400)
 	}
 	post("/v1/completions", "fable-5", "codex_cli_rs", false, 400)
+	const preferred = "temporary-default"
+	defer reg.UnregisterClient(preferred)
+	server.handlers.SetModelRouterHost(modelFamilyRefreshRouter(func() { reg.UnregisterClient(preferred) }))
+	publishDefault := func() {
+		t.Helper()
+		reg.RegisterClient(preferred, "codex", []*registry.ModelInfo{{ID: preferred, Created: 200}})
+		if got := server.handlers.ResolveRequestedModelName("auto"); got != preferred {
+			t.Fatalf("initial auto selection = %s, want %s", got, preferred)
+		}
+	}
 	for _, path := range []string{"/v1/responses", "/v1/responses/compact", "/v1/chat/completions"} {
+		publishDefault()
+		post(path, "auto", "codex_app_server/0.150", false, 400)
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"allowed","model":"gemini-4","input":[]}`))
 		req.Header.Set("Authorization", "Bearer test-key")
 		req.Header.Set("User-Agent", "codex_cli_rs")
@@ -161,13 +183,16 @@ func TestModelFamilyRequests(t *testing.T) {
 		}
 		<-done
 	}()
-	for _, model := range []string{"gemini-4", "allowed", "claude-sonnet-5", "auto", "OTHER"} {
+	for _, model := range []string{"gemini-4", "allowed", "claude-sonnet-5", "OTHER", "auto"} {
+		if model == "auto" {
+			publishDefault()
+		}
 		if errWrite := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"`+model+`","input":[]}`)); errWrite != nil {
 			t.Fatal(errWrite)
 		}
 		_, msg, errRead := conn.ReadMessage()
 		if errRead != nil {
-			t.Fatal(errRead)
+			t.Fatalf("WebSocket response for %s: %v", model, errRead)
 		}
 		event := ojson.ParseBytes(msg)
 		if model == "allowed" {

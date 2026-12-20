@@ -43,22 +43,29 @@ func ModelVisibleTo(client string, ids ...string) bool {
 	return true
 }
 
+func (r *ModelRegistry) routeProvidersLocked(id string) map[string]int {
+	reg := r.models[id]
+	if reg == nil {
+		reg = r.models[strings.ToLower(id)]
+	}
+	if reg == nil {
+		return nil
+	}
+	return reg.Providers
+}
+
 func (r *ModelRegistry) visibleToLocked(client, id string) bool {
 	if !ModelVisibleTo(client, id) {
 		return false
 	}
 	base := baseModelID(id)
-	if r.models[id] == nil {
-		id = strings.ToLower(id)
-	}
-	if r.models[base] == nil {
-		base = strings.ToLower(base)
-	}
-	for _, routes := range r.clientModelInfos {
-		info := routes[id]
-		if info == nil && base != id {
-			info = routes[base]
+	exactProviders, baseProviders := r.routeProvidersLocked(id), r.routeProvidersLocked(base)
+	for clientID := range r.clientModelInfos {
+		provider := r.clientProviders[clientID]
+		if provider != "" && exactProviders[provider] == 0 && baseProviders[provider] == 0 {
+			continue
 		}
+		info := r.clientModelInfoLocked(clientID, id, base)
 		if info == nil {
 			continue
 		}
