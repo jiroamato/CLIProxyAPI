@@ -15,6 +15,29 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/config"
 )
 
+func TestModelFamilyOAuthAliasShadowsPublishedID(t *testing.T) {
+	const raw, alias, target = "gpt-oss-120b-medium", "GPT-OSS-120B-MEDIUM", "gemini-3-pro-high"
+	cfg := &config.Config{OAuthModelAlias: map[string][]config.OAuthModelAlias{
+		"antigravity": {{Name: target, Alias: alias}},
+	}}
+	models := []*ModelInfo{{ID: raw}, {ID: target}, {ID: "kimi-k2"}}
+	reg := registry.GetGlobalRegistry()
+	reg.RegisterClient(t.Name(), "antigravity", applyOAuthModelAlias(cfg, "antigravity", "oauth", models))
+	t.Cleanup(func() { reg.UnregisterClient(t.Name()) })
+	for _, id := range []string{raw, raw + "(high)", alias} {
+		if reg.CodexModelAllowed(id) {
+			t.Errorf("Codex allowed %s, which resolves to %s", id, target)
+		}
+	}
+	if !reg.CodexModelAllowed("kimi-k2") {
+		t.Error("lost unrelated model")
+	}
+	reg.RegisterClient(t.Name(), "antigravity", models)
+	if !reg.CodexModelAllowed(raw) {
+		t.Error("original model stayed hidden after removing the alias")
+	}
+}
+
 func TestApplyOAuthModelAlias_Rename(t *testing.T) {
 	cfg := &config.Config{
 		OAuthModelAlias: map[string][]config.OAuthModelAlias{

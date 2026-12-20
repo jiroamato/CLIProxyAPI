@@ -2,6 +2,7 @@ package cliproxy
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -1125,7 +1126,22 @@ func applyOAuthModelAliasForAuth(cfg *config.Config, provider, authKind string, 
 	if len(aliases) == 0 {
 		return models
 	}
-	return applyOAuthModelAliasEntries(aliases, models)
+	published := applyOAuthModelAliasEntries(aliases, models)
+	if coreauth.UsesPublishedCredentialModels(provider) {
+		return published
+	}
+	table := coreauth.CompileOAuthModelAliasTable(map[string][]config.OAuthModelAlias{channel: aliases})
+	auth := &coreauth.Auth{Provider: provider}
+	for i, model := range published {
+		target := table.Resolve(auth, model.ID).UpstreamModel
+		if target == "" || target == model.MetadataModelID {
+			continue
+		}
+		clone := cloneModelInfoForCatalogRoute(model)
+		clone.AliasTargets = append(slices.Clone(model.AliasTargets), target)
+		published[i] = &clone
+	}
+	return published
 }
 
 func oauthModelAliasesForAuth(cfg *config.Config, channel string, attributes map[string]string) []config.OAuthModelAlias {
