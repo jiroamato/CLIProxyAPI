@@ -21,3 +21,20 @@ func TestModelFamilyLiveAliases(t *testing.T) {
 	r.UnregisterClient("c")
 	check(true)
 }
+
+func TestModelFamilySuffixRoutes(t *testing.T) {
+	r := newTestModelRegistry()
+	r.RegisterClient("a", "first", []*ModelInfo{
+		{ID: "assistant", MetadataModelID: "claude-opus-5-5"},
+		{ID: "single", MetadataModelID: "gemini-4-neon"},
+		{ID: "single(low)", MetadataModelID: "kimi-k2"},
+	})
+	r.RegisterClient("b", "second", []*ModelInfo{{ID: "assistant(low)", MetadataModelID: "kimi-k2"}})
+	models := r.GetPublicModels("openai")
+	if len(models) != 1 || models[0]["id"] != "single(low)" {
+		t.Fatalf("unexpected suffix routes: %v", models)
+	}
+	if r.CodexModelAllowed("assistant(low)") || !r.CodexModelAllowed("single(low)") {
+		t.Error("suffix routes disagree with Codex discovery")
+	}
+}

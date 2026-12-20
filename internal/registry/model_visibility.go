@@ -47,8 +47,15 @@ func (r *ModelRegistry) visibleToLocked(client, id string) bool {
 	if !ModelVisibleTo(client, id) {
 		return false
 	}
+	base := baseModelID(id)
+	if base != id && r.models[base] == nil {
+		base = strings.ToLower(base)
+	}
 	for _, routes := range r.clientModelInfos {
 		info := routes[id]
+		if info == nil && base != id {
+			info = routes[base]
+		}
 		if info == nil {
 			continue
 		}

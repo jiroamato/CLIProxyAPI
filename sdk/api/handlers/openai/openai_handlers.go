@@ -130,11 +130,12 @@ func (h *OpenAIAPIHandler) OpenAIModels(c *gin.Context) {
 }
 
 func (h *OpenAIAPIHandler) rejectCodexChatModel(c *gin.Context, body []byte) bool {
-	var extra []string
+	extra := []string{"codex", "codex-cli", "codex_exec", "codex_app_server", "codex-app-server", "codex_vscode", "codex-vscode"}
 	if cfg := h.CurrentConfig(); cfg != nil {
-		extra = cfg.Client.Codex.ExtraUserAgents
+		extra = append(extra, cfg.Client.Codex.ExtraUserAgents...)
 	}
-	isCodex := auth.IsCodexClientUserAgent(c.GetHeader("User-Agent"), extra...) || isCodexResponsesClientRequest(c, extra...)
+	isCodex := auth.IsCodexClientUserAgent(c.GetHeader("User-Agent"), extra...) || isCodexResponsesClientRequest(c, extra...) ||
+		strings.TrimSpace(c.GetHeader(wsTurnStateHeader)) != "" || util.IsCodexResponsesLiteRequest(body, c.Request.Header)
 	return isCodex && rejectCodexModel(h.BaseAPIHandler, c, body)
 }
 

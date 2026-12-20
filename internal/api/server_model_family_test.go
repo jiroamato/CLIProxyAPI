@@ -126,7 +126,9 @@ func TestModelFamilyRequests(t *testing.T) {
 		post(base+"/responses", "OTHER(high)", "", false, 400)
 		post(base+"/responses/compact", "auto(high)", "", false, 400)
 	}
-	post("/v1/chat/completions", "gemini-4", "codex-rs/0.150", true, 400)
+	for _, ua := range []string{"codex-rs/0.150", "codex_app_server/0.150", "codex-app-server/0.150", "codex_vscode/0.153"} {
+		post("/v1/chat/completions", "gemini-4", ua, true, 400)
+	}
 	post("/v1/completions", "fable-5", "codex_cli_rs", false, 400)
 	if got := exec.calls.Load(); got != 0 {
 		t.Fatalf("blocked requests reached executor %d times", got)
