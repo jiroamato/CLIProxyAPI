@@ -285,7 +285,7 @@ func BuildConfigChangeDetails(oldCfg, newCfg *config.Config) []string {
 	if oldLiveRelay.UDPPortMax != newLiveRelay.UDPPortMax {
 		changes = append(changes, fmt.Sprintf("codex.live-media-relay.udp-port-max: %d -> %d", oldLiveRelay.UDPPortMax, newLiveRelay.UDPPortMax))
 	}
-	if !reflect.DeepEqual(oldLiveRelay.ICEServers, newLiveRelay.ICEServers) {
+	if (len(oldLiveRelay.ICEServers) > 0 || len(newLiveRelay.ICEServers) > 0) && !reflect.DeepEqual(oldLiveRelay.ICEServers, newLiveRelay.ICEServers) {
 		changes = append(changes, fmt.Sprintf("codex.live-media-relay.ice-servers: updated (%d -> %d entries, credentials redacted)", len(oldLiveRelay.ICEServers), len(newLiveRelay.ICEServers)))
 	}
 
@@ -741,7 +741,7 @@ func appendPayloadConfigChanges(changes []string, oldPayload, newPayload config.
 }
 
 func appendPayloadRuleChanges[T any](changes []string, section string, oldRules, newRules []T) []string {
-	if reflect.DeepEqual(oldRules, newRules) {
+	if (len(oldRules) == 0 && len(newRules) == 0) || reflect.DeepEqual(oldRules, newRules) {
 		return changes
 	}
 	return append(changes, fmt.Sprintf("payload.%s: updated (%d -> %d rules)", section, len(oldRules), len(newRules)))
