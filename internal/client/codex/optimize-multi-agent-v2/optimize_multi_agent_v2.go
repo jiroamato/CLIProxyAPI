@@ -398,7 +398,7 @@ func codexSpawnAgentModelsAndMarkdownForRequest(ctx context.Context, headers htt
 		return nil, ""
 	}
 
-	availableModels := registry.GetGlobalRegistry().GetAvailableModels("openai")
+	availableModels := registry.GetGlobalRegistry().GetPublicModels("openai")
 	lookup := func(modelID string) *registry.ModelInfo {
 		return registry.LookupModelInfo(modelID)
 	}
@@ -454,8 +454,7 @@ func decodeCodexHomeAvailableModels(raw []byte) []map[string]any {
 		return nil
 	}
 
-	seen := make(map[string]struct{})
-	models := make([]map[string]any, 0, 256)
+	byID := make(map[string]map[string]any)
 	for _, sectionModels := range sections {
 		for _, model := range sectionModels {
 			modelID := mapString(model, "id")
@@ -465,10 +464,13 @@ func decodeCodexHomeAvailableModels(raw []byte) []map[string]any {
 			if modelID == "" {
 				continue
 			}
-			if _, exists := seen[modelID]; exists {
+			if !registry.ModelVisibleTo("openai", modelID, mapString(model, "name")) {
+				byID[modelID] = nil
 				continue
 			}
-			seen[modelID] = struct{}{}
+			if _, exists := byID[modelID]; exists {
+				continue
+			}
 
 			displayName := mapString(model, "display_name")
 			if displayName == "" {
@@ -479,6 +481,12 @@ func decodeCodexHomeAvailableModels(raw []byte) []map[string]any {
 				entry["display_name"] = displayName
 				entry["description"] = displayName
 			}
+			byID[modelID] = entry
+		}
+	}
+	models := make([]map[string]any, 0, len(byID))
+	for _, entry := range byID {
+		if entry != nil {
 			models = append(models, entry)
 		}
 	}

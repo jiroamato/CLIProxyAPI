@@ -230,7 +230,7 @@ func ModelInputsFromGlobalRegistry(reg *registry.ModelRegistry) []ModelInput {
 	if reg == nil {
 		return nil
 	}
-	infos := reg.GetAvailableModelInfos()
+	infos := reg.GetSharedModelInfos()
 	inputs := ModelInputsFromRegistry(infos)
 	for i := range inputs {
 		providers := reg.GetModelProviders(inputs[i].ID)

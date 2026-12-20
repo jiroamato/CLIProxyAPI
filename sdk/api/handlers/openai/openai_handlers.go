@@ -58,7 +58,7 @@ func (h *OpenAIAPIHandler) HandlerType() string {
 func (h *OpenAIAPIHandler) Models() []map[string]any {
 	// Get dynamic models from the global registry
 	modelRegistry := registry.GetGlobalRegistry()
-	return modelRegistry.GetAvailableModels("openai")
+	return modelRegistry.GetPublicModels("openai")
 }
 
 // OpenAIModels handles the /v1/models endpoint.
@@ -129,6 +129,15 @@ func (h *OpenAIAPIHandler) OpenAIModels(c *gin.Context) {
 	})
 }
 
+func (h *OpenAIAPIHandler) rejectCodexChatModel(c *gin.Context, body []byte) bool {
+	var extra []string
+	if cfg := h.CurrentConfig(); cfg != nil {
+		extra = cfg.Client.Codex.ExtraUserAgents
+	}
+	isCodex := auth.IsCodexClientUserAgent(c.GetHeader("User-Agent"), extra...) || isCodexResponsesClientRequest(c, extra...)
+	return isCodex && rejectCodexModel(c, body)
+}
+
 // ChatCompletions handles the /v1/chat/completions endpoint.
 // It determines whether the request is for a streaming or non-streaming response
 // and calls the appropriate handler based on the model provider.
@@ -145,6 +154,10 @@ func (h *OpenAIAPIHandler) ChatCompletions(c *gin.Context) {
 				Type:    "invalid_request_error",
 			},
 		})
+		return
+	}
+
+	if h.rejectCodexChatModel(c, rawJSON) {
 		return
 	}
 
@@ -196,6 +209,10 @@ func (h *OpenAIAPIHandler) Completions(c *gin.Context) {
 				Type:    "invalid_request_error",
 			},
 		})
+		return
+	}
+
+	if h.rejectCodexChatModel(c, rawJSON) {
 		return
 	}
 

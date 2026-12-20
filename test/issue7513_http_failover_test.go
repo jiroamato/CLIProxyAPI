@@ -83,7 +83,7 @@ func TestIssue7513_ClaudeAndOpenAIEndpointsRotateAndExhaustTo502(t *testing.T) {
 			}))
 			defer vertexServer.Close()
 
-			model := "gemini-4-hydrogen-7513-" + ep.name
+			model := "failover-7513-" + ep.name
 			cfg := &config.Config{}
 
 			// Subcase 1: Antigravity zero-output rotates cleanly to healthy Vertex without committing HTTP 200 prematurely.
@@ -240,7 +240,7 @@ func TestIssue7513_ApplyPatchAbnormalEOFWithoutUsageRotatesAndExhaustsTo502(t *t
 	defer vertexServer.Close()
 
 	cfg := &config.Config{}
-	model := "gemini-4-hydrogen-7513-apply-patch"
+	model := "failover-7513-apply-patch"
 	patchReq := `{"model":"` + model + `","stream":true,"input":"patch","tools":[{"type":"custom","name":"apply_patch"}]}`
 
 	// Subcase 1: Rotates from Antigravity to healthy Vertex without emitting response.failed HTTP 200.

@@ -489,18 +489,19 @@ func truncateWebsocketCloseReason(reason string, maxBytes int) string {
 }
 
 func (h *OpenAIResponsesAPIHandler) authenticateResponsesWebsocketTurn(c *gin.Context, baseReq *http.Request, payload []byte, requestModelName string, updateRequestContext bool) (string, *interfaces.ErrorMessage) {
-	if h == nil || h.AccessManager == nil {
-		return "", nil
+	explicitModel := strings.TrimSpace(ojson.GetBytesNoCopy(payload, "model").String())
+	if explicitModel != "" {
+		requestModelName = explicitModel
 	}
 	sourceReq := baseReq
 	if sourceReq == nil && c != nil {
 		sourceReq = c.Request
 	}
-	if sourceReq == nil {
-		return "", nil
+	if h == nil || h.AccessManager == nil || sourceReq == nil {
+		return "", codexModelError(requestModelName)
 	}
 	authBody := payload
-	if requestModelName != "" && json.Valid(payload) && strings.TrimSpace(ojson.GetBytesNoCopy(payload, "model").String()) == "" {
+	if explicitModel == "" && requestModelName != "" && json.Valid(payload) {
 		if updated, errSet := ojson.SetBytes(bytes.Clone(payload), "model", requestModelName); errSet == nil {
 			authBody = updated
 		}
@@ -530,6 +531,9 @@ func (h *OpenAIResponsesAPIHandler) authenticateResponsesWebsocketTurn(c *gin.Co
 			StatusCode: authErr.HTTPStatusCode(),
 			Error:      errors.New(msg),
 		}
+	}
+	if errMsg := codexModelError(requestModelName); errMsg != nil {
+		return "", errMsg
 	}
 	if result == nil {
 		return "", nil

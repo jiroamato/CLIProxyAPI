@@ -28,7 +28,7 @@ import (
 func TestIssue6332ReplayCommitPrecedesCompletion(t *testing.T) {
 	for _, mode := range []string{"held_open", "clean_eof", "internal_eof"} {
 		t.Run(mode, func(t *testing.T) {
-			const model = "gemini-3.7-flash"
+			const model = "replay-flash"
 			// The mocked accounts are independent, so each upstream issues its own signature.
 			signature := strings.Repeat(mode[:1], 128)
 			session := t.Name()
@@ -92,7 +92,7 @@ func TestIssue6332ReplayCommitPrecedesCompletion(t *testing.T) {
 				router.ServeHTTP(writer, request)
 				return writer.Body.String()
 			}
-			first := `{"model":"gemini-3.7-flash","input":[{"role":"user","content":"hello"}],"stream":true,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{"key":{"type":"string"}}}}]}`
+			first := `{"model":"` + model + `","input":[{"role":"user","content":"hello"}],"stream":true,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{"key":{"type":"string"}}}}]}`
 			first, _ = ojson.Set(first, "metadata.session_id", session)
 			firstDone := make(chan string, 1)
 			go func() { firstDone <- call(first) }()

@@ -132,7 +132,7 @@ func TestIssue6332AntigravityResponsesDelivery(t *testing.T) {
 			if _, errRegister := manager.Register(context.Background(), auth); errRegister != nil {
 				t.Fatal(errRegister)
 			}
-			registry.GetGlobalRegistry().RegisterClient(auth.ID, auth.Provider, []*registry.ModelInfo{{ID: "gemini-3.7-flash"}})
+			registry.GetGlobalRegistry().RegisterClient(auth.ID, auth.Provider, []*registry.ModelInfo{{ID: "replay-flash"}})
 			t.Cleanup(func() { registry.GetGlobalRegistry().UnregisterClient(auth.ID) })
 			base := handlers.NewBaseAPIHandlers(&sdkconfig.SDKConfig{}, manager)
 			completions := make(chan pluginapi.RequestCompletion, 2)
@@ -155,7 +155,7 @@ func TestIssue6332AntigravityResponsesDelivery(t *testing.T) {
 			router := gin.New()
 			router.Use(logging.CPATraceIDMiddleware(), middleware.RequestLoggingMiddleware(logging.NewFileRequestLogger(true, t.TempDir(), "", 0)))
 			router.POST("/backend-api/codex/responses", h.Responses)
-			request := httptest.NewRequest(http.MethodPost, "/backend-api/codex/responses", strings.NewReader(`{"model":"gemini-3.7-flash","input":"hello","stream":true}`)).WithContext(requestCtx)
+			request := httptest.NewRequest(http.MethodPost, "/backend-api/codex/responses", strings.NewReader(`{"model":"replay-flash","input":"hello","stream":true}`)).WithContext(requestCtx)
 			router.ServeHTTP(writer, request)
 			select {
 			case completion := <-completions:
@@ -284,7 +284,7 @@ func TestIssue6332MiddlewareFlushError(t *testing.T) {
 func TestIssue6332ReasoningReplayTwoTurns(t *testing.T) {
 	for _, mode := range []string{"held_open", "client_cancel", "clean_eof", "flush_failure"} {
 		t.Run(mode, func(t *testing.T) {
-			const model = "gemini-3.7-flash"
+			const model = "replay-flash"
 			signature := strings.Repeat("s", 128)
 			session := t.Name()
 			cache.ClearAntigravityReasoningReplayCache()
@@ -347,7 +347,7 @@ func TestIssue6332ReasoningReplayTwoTurns(t *testing.T) {
 				}
 				return writer.Body.String()
 			}
-			first := `{"model":"gemini-3.7-flash","input":[{"role":"user","content":"hello"}],"stream":true,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{"key":{"type":"string"}}}}]}`
+			first := `{"model":"replay-flash","input":[{"role":"user","content":"hello"}],"stream":true,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{"key":{"type":"string"}}}}]}`
 			downstream := call(first)
 			<-requests
 			grantSum := sha256.Sum256([]byte("\x00token"))
@@ -425,7 +425,7 @@ func TestIssue6332NativeGeminiCompletedWithoutEOF(t *testing.T) {
 	if _, errRegister := manager.Register(context.Background(), auth); errRegister != nil {
 		t.Fatal(errRegister)
 	}
-	registry.GetGlobalRegistry().RegisterClient(auth.ID, auth.Provider, []*registry.ModelInfo{{ID: "gemini-3.7-flash"}})
+	registry.GetGlobalRegistry().RegisterClient(auth.ID, auth.Provider, []*registry.ModelInfo{{ID: "replay-flash"}})
 	t.Cleanup(func() { registry.GetGlobalRegistry().UnregisterClient(auth.ID) })
 	router := gin.New()
 	router.POST("/v1/responses", NewOpenAIResponsesAPIHandler(handlers.NewBaseAPIHandlers(&sdkconfig.SDKConfig{}, manager)).Responses)
@@ -438,7 +438,7 @@ func TestIssue6332NativeGeminiCompletedWithoutEOF(t *testing.T) {
 	}}
 	done := make(chan struct{})
 	go func() {
-		router.ServeHTTP(writer, httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"gemini-3.7-flash","input":"hello","stream":true}`)))
+		router.ServeHTTP(writer, httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"replay-flash","input":"hello","stream":true}`)))
 		close(done)
 	}()
 	select {
@@ -513,7 +513,7 @@ func (h *issue6332ReentrantHost) InterceptStreamChunk(ctx context.Context, req p
 func TestIssue6332HTTPReentrantReplayDelivery(t *testing.T) {
 	for _, mode := range []string{"sync", "stream"} {
 		t.Run(mode, func(t *testing.T) {
-			const model = "gemini-3.7-flash"
+			const model = "replay-flash"
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = io.WriteString(w, `data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"hello"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":11,"candidatesTokenCount":22,"totalTokenCount":33}}}`+"\n\n")

@@ -371,8 +371,8 @@ func TestHomeLocalExecutorHTTP(t *testing.T) {
 		models[entry.Get("id").String()] = true
 	}
 	for _, standalone := range []string{model, "gemini-2.5-pro", "acp/native"} {
-		if !models[standalone] {
-			t.Fatalf("standalone catalog omitted %q: %s", standalone, listing.Body.String())
+		if models[standalone] != (standalone == "acp/native") {
+			t.Fatalf("unexpected OpenAI catalog visibility for %q: %s", standalone, listing.Body.String())
 		}
 		perform(t, chat, chatBody(standalone, false), key, 200, "local answer")
 	}

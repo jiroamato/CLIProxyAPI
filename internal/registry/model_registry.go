@@ -1686,10 +1686,23 @@ func (r *ModelRegistry) IsModelQuotaExceededForClient(clientID, modelID string) 
 // Returns:
 //   - []map[string]any: List of available models in the requested format
 func (r *ModelRegistry) GetAvailableModels(handlerType string) []map[string]any {
+	return r.availableModels(handlerType, false)
+}
+
+// GetPublicModels applies client visibility before formatting drops canonical identities.
+func (r *ModelRegistry) GetPublicModels(handlerType string) []map[string]any {
+	return r.availableModels(handlerType, true)
+}
+
+func (r *ModelRegistry) availableModels(handlerType string, public bool) []map[string]any {
+	key := handlerType
+	if public {
+		key = "public:" + handlerType
+	}
 	now := r.now()
 
 	r.mutex.RLock()
-	if cache, ok := r.availableModelsCache[handlerType]; ok && (cache.expiresAt.IsZero() || now.Before(cache.expiresAt)) {
+	if cache, ok := r.availableModelsCache[key]; ok && (cache.expiresAt.IsZero() || now.Before(cache.expiresAt)) {
 		models := cloneModelMaps(cache.models)
 		r.mutex.RUnlock()
 		return models
@@ -1700,12 +1713,12 @@ func (r *ModelRegistry) GetAvailableModels(handlerType string) []map[string]any 
 	defer r.mutex.Unlock()
 	r.ensureAvailableModelsCacheLocked()
 
-	if cache, ok := r.availableModelsCache[handlerType]; ok && (cache.expiresAt.IsZero() || now.Before(cache.expiresAt)) {
+	if cache, ok := r.availableModelsCache[key]; ok && (cache.expiresAt.IsZero() || now.Before(cache.expiresAt)) {
 		return cloneModelMaps(cache.models)
 	}
 
-	models, expiresAt := r.buildAvailableModelsLocked(handlerType, now)
-	r.availableModelsCache[handlerType] = availableModelsCacheEntry{
+	models, expiresAt := r.buildAvailableModelsLocked(handlerType, now, public)
+	r.availableModelsCache[key] = availableModelsCacheEntry{
 		models:    cloneModelMaps(models),
 		expiresAt: expiresAt,
 	}
@@ -1808,6 +1821,15 @@ func modelRegistrationAvailability(registration *ModelRegistration, now time.Tim
 
 // GetAvailableModelInfos returns cloned metadata for all currently available models.
 func (r *ModelRegistry) GetAvailableModelInfos() []*ModelInfo {
+	return r.availableModelInfos(false)
+}
+
+// GetSharedModelInfos returns available models without a client-exclusive family.
+func (r *ModelRegistry) GetSharedModelInfos() []*ModelInfo {
+	return r.availableModelInfos(true)
+}
+
+func (r *ModelRegistry) availableModelInfos(sharedOnly bool) []*ModelInfo {
 	now := r.now()
 	r.mutex.RLock()
 	defer r.mutex.RUnlock()
@@ -1815,7 +1837,7 @@ func (r *ModelRegistry) GetAvailableModelInfos() []*ModelInfo {
 	result := make([]*ModelInfo, 0, len(r.models))
 	for _, registration := range r.models {
 		available, _ := modelRegistrationAvailability(registration, now)
-		if !available || registration == nil || registration.Info == nil {
+		if !available || registration == nil || registration.Info == nil || (sharedOnly && !registration.visibleTo("")) {
 			continue
 		}
 		result = append(result, cloneModelInfo(registration.Info))
@@ -1826,7 +1848,7 @@ func (r *ModelRegistry) GetAvailableModelInfos() []*ModelInfo {
 	return result
 }
 
-func (r *ModelRegistry) buildAvailableModelsLocked(handlerType string, now time.Time) ([]map[string]any, time.Time) {
+func (r *ModelRegistry) buildAvailableModelsLocked(handlerType string, now time.Time, public bool) ([]map[string]any, time.Time) {
 	models := make([]map[string]any, 0, len(r.models))
 	var expiresAt time.Time
 
@@ -1835,7 +1857,7 @@ func (r *ModelRegistry) buildAvailableModelsLocked(handlerType string, now time.
 		if !registrationExpiresAt.IsZero() && (expiresAt.IsZero() || registrationExpiresAt.Before(expiresAt)) {
 			expiresAt = registrationExpiresAt
 		}
-		if !available || registration == nil {
+		if !available || registration == nil || (public && !registration.visibleTo(handlerType)) {
 			continue
 		}
 

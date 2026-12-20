@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -422,6 +423,10 @@ func (s *Server) codexAlphaSearch(c *gin.Context) {
 		Model string `json:"model"`
 	}
 	_ = json.Unmarshal(body, &routing)
+	if !registry.GetGlobalRegistry().CodexModelAllowed(routing.Model) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "model is not available to Codex"})
+		return
+	}
 	upstreamRequestBody := sanitizeCodexAlphaSearchBody(body)
 
 	selectionHeaders := c.Request.Header.Clone()
@@ -745,13 +750,13 @@ func grokModelsFromRegistryInfos(infos []*registry.ModelInfo) []grokbuild.ModelI
 func (s *Server) handleGrokModels(c *gin.Context) {
 	var models []grokbuild.ModelInfo
 	if cfg := s.getConfig(); cfg != nil && cfg.Home.Enabled {
-		entries, ok := s.loadHomeModelEntries(c)
+		entries, ok := s.loadHomeModelEntries(c, "openai")
 		if !ok {
 			return
 		}
 		models = grokModelsFromHomeEntries(entries)
 	} else {
-		models = grokModelsFromRegistryInfos(registry.GetGlobalRegistry().GetAvailableModelInfos())
+		models = grokModelsFromRegistryInfos(registry.GetGlobalRegistry().GetSharedModelInfos())
 	}
 	s.writeModelListResponse(c, "openai", grokbuild.BuildResponse(models))
 }
@@ -767,7 +772,7 @@ func (s *Server) writeModelListResponse(c *gin.Context, sourceFormat string, pay
 // handleHomeCodexClientModels builds the Codex client catalog from Home model IDs.
 // Template metadata still comes from the local/remote codex_client_models catalog.
 func (s *Server) handleHomeCodexClientModels(c *gin.Context, clientVersion string) {
-	entries, ok := s.loadHomeModelEntries(c)
+	entries, ok := s.loadHomeModelEntries(c, "openai")
 	if !ok {
 		return
 	}
@@ -1176,7 +1181,7 @@ func resolveHomeModelMaxContextLength(entry homeModelEntry, cfg *config.Config) 
 }
 
 func (s *Server) loadMuseCodeHomeModels(c *gin.Context) ([]musecode.ModelInput, bool) {
-	entries, ok := s.loadHomeModelEntries(c)
+	entries, ok := s.loadHomeModelEntries(c, "openai")
 	if !ok {
 		return nil, false
 	}
@@ -1300,14 +1305,16 @@ type homeModelEntry struct {
 }
 
 func (s *Server) handleHomeModels(c *gin.Context) {
-	entries, ok := s.loadHomeModelEntries(c)
+	client := "openai"
+	if isAnthropicModelsRequest(c) {
+		client = "claude"
+	}
+	entries, ok := s.loadHomeModelEntries(c, client)
 	if !ok {
 		return
 	}
 
-	isClaude := isAnthropicModelsRequest(c)
-
-	if isClaude {
+	if client == "claude" {
 		cfg := s.getConfig()
 		disableCloaking := cfg != nil && cfg.ClaudeCode.DisableCloakingModelList
 		s.writeModelListResponse(c, "claude", claudemodels.BuildResponse(formatHomeClaudeModels(entries), disableCloaking))
@@ -1371,7 +1378,7 @@ func formatHomeClaudeModel(entry homeModelEntry) map[string]any {
 }
 
 func (s *Server) handleHomeGeminiModels(c *gin.Context) {
-	entries, ok := s.loadHomeModelEntries(c)
+	entries, ok := s.loadHomeModelEntries(c, "gemini")
 	if !ok {
 		return
 	}
@@ -1382,7 +1389,7 @@ func (s *Server) handleHomeGeminiModels(c *gin.Context) {
 }
 
 func (s *Server) handleHomeGeminiModel(c *gin.Context) {
-	entries, ok := s.loadHomeModelEntries(c)
+	entries, ok := s.loadHomeModelEntries(c, "gemini")
 	if !ok {
 		return
 	}
@@ -1404,7 +1411,7 @@ func (s *Server) handleHomeGeminiModel(c *gin.Context) {
 	})
 }
 
-func (s *Server) loadHomeModelEntries(c *gin.Context) ([]homeModelEntry, bool) {
+func (s *Server) loadHomeModelEntries(c *gin.Context, audience string) ([]homeModelEntry, bool) {
 	if s == nil || c == nil || c.Request == nil {
 		return nil, false
 	}
@@ -1451,6 +1458,14 @@ func (s *Server) loadHomeModelEntries(c *gin.Context) ([]homeModelEntry, bool) {
 		return nil, false
 	}
 
+	entries = slices.DeleteFunc(entries, func(entry homeModelEntry) bool {
+		for _, route := range entry.routes {
+			if !registry.ModelVisibleTo(audience, entry.id, route.modelName) {
+				return true
+			}
+		}
+		return false
+	})
 	return entries, true
 }
 

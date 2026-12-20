@@ -893,7 +893,7 @@ func (h *OpenAIResponsesAPIHandler) HandlerType() string {
 func (h *OpenAIResponsesAPIHandler) Models() []map[string]any {
 	// Get dynamic models from the global registry
 	modelRegistry := registry.GetGlobalRegistry()
-	return modelRegistry.GetAvailableModels("openai")
+	return modelRegistry.GetPublicModels("openai")
 }
 
 // OpenAIResponsesModels handles the /v1/models endpoint.
@@ -993,6 +993,26 @@ func (h *OpenAIResponsesAPIHandler) prepareCodexRequestPayload(c *gin.Context, p
 	return doc.Bytes()
 }
 
+func codexModelError(model string) *interfaces.ErrorMessage {
+	if registry.GetGlobalRegistry().CodexModelAllowed(model) {
+		return nil
+	}
+	return &interfaces.ErrorMessage{
+		StatusCode: http.StatusBadRequest,
+		Error:      fmt.Errorf("model %q is not available to Codex", model),
+	}
+}
+
+func rejectCodexModel(c *gin.Context, body []byte) bool {
+	if errMsg := codexModelError(ojson.GetBytesNoCopy(body, "model").String()); errMsg != nil {
+		c.JSON(errMsg.StatusCode, handlers.ErrorResponse{
+			Error: handlers.ErrorDetail{Message: errMsg.Error.Error(), Type: "invalid_request_error"},
+		})
+		return true
+	}
+	return false
+}
+
 // Responses handles the /v1/responses endpoint.
 // It determines whether the request is for a streaming or non-streaming response
 // and calls the appropriate handler based on the model provider.
@@ -1012,7 +1032,7 @@ func (h *OpenAIResponsesAPIHandler) Responses(c *gin.Context) {
 		return
 	}
 
-	if h.handleVideo(c, rawJSON) {
+	if rejectCodexModel(c, rawJSON) || h.handleVideo(c, rawJSON) {
 		return
 	}
 	rawJSON = h.prepareCodexRequestPayload(c, rawJSON)
@@ -1039,6 +1059,9 @@ func (h *OpenAIResponsesAPIHandler) Compact(c *gin.Context) {
 		return
 	}
 
+	if rejectCodexModel(c, rawJSON) {
+		return
+	}
 	doc := ojson.NewDoc(rawJSON)
 	orphanChanged := h.prepareCodexOrphanDelegationDoc(c, doc)
 	toolOutputChanged := translatorcommon.SanitizeOrphanResponsesToolOutputsDoc(doc)
