@@ -63,4 +63,9 @@ func TestModelFamilySuffixRoutes(t *testing.T) {
 	if r.CodexModelAllowed("assistant(low)") || !r.CodexModelAllowed("single(low)") {
 		t.Error("suffix routes disagree with Codex discovery")
 	}
+	r.RegisterClient("c", "third", []*ModelInfo{{ID: "zb(high)", MetadataModelID: "kimi-k2"}})
+	r.RegisterClient("d", "fourth", []*ModelInfo{{ID: "Zb", MetadataModelID: "gemini-4-neon"}})
+	if r.CodexModelAllowed("Zb(high)") || !r.CodexModelAllowed("zb(high)") {
+		t.Error("a lowercase suffix match must preserve the requested base for other providers")
+	}
 }

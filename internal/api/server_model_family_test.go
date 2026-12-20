@@ -130,6 +130,16 @@ func TestModelFamilyRequests(t *testing.T) {
 		post("/v1/chat/completions", "gemini-4", ua, true, 400)
 	}
 	post("/v1/completions", "fable-5", "codex_cli_rs", false, 400)
+	for _, path := range []string{"/v1/responses", "/v1/responses/compact", "/v1/chat/completions"} {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"allowed","model":"gemini-4","input":[]}`))
+		req.Header.Set("Authorization", "Bearer test-key")
+		req.Header.Set("User-Agent", "codex_cli_rs")
+		rr := httptest.NewRecorder()
+		server.engine.ServeHTTP(rr, req)
+		if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "duplicate model") {
+			t.Errorf("%s accepted ambiguous model fields: %d %s", path, rr.Code, rr.Body.String())
+		}
+	}
 	if got := exec.calls.Load(); got != 0 {
 		t.Fatalf("blocked requests reached executor %d times", got)
 	}

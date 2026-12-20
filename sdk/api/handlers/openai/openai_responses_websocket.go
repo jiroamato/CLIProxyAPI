@@ -489,7 +489,7 @@ func truncateWebsocketCloseReason(reason string, maxBytes int) string {
 }
 
 func (h *OpenAIResponsesAPIHandler) authenticateResponsesWebsocketTurn(c *gin.Context, baseReq *http.Request, payload []byte, requestModelName string, updateRequestContext bool) (string, *interfaces.ErrorMessage) {
-	explicitModel := strings.TrimSpace(ojson.GetBytesNoCopy(payload, "model").String())
+	explicitModel, duplicate := codexRequestModel(payload)
 	if explicitModel != "" {
 		requestModelName = explicitModel
 	}
@@ -498,7 +498,7 @@ func (h *OpenAIResponsesAPIHandler) authenticateResponsesWebsocketTurn(c *gin.Co
 		sourceReq = c.Request
 	}
 	if h == nil || h.AccessManager == nil || sourceReq == nil {
-		return "", codexModelError(h.responsesWebsocketResolvedModelName(requestModelName))
+		return "", codexModelError(h.responsesWebsocketResolvedModelName(requestModelName), duplicate)
 	}
 	authBody := payload
 	if explicitModel == "" && requestModelName != "" && json.Valid(payload) {
@@ -532,7 +532,7 @@ func (h *OpenAIResponsesAPIHandler) authenticateResponsesWebsocketTurn(c *gin.Co
 			Error:      errors.New(msg),
 		}
 	}
-	if errMsg := codexModelError(h.responsesWebsocketResolvedModelName(requestModelName)); errMsg != nil {
+	if errMsg := codexModelError(h.responsesWebsocketResolvedModelName(requestModelName), duplicate); errMsg != nil {
 		return "", errMsg
 	}
 	if result == nil {

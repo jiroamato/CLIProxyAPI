@@ -48,7 +48,10 @@ func (r *ModelRegistry) visibleToLocked(client, id string) bool {
 		return false
 	}
 	base := baseModelID(id)
-	if base != id && r.models[base] == nil {
+	if r.models[id] == nil {
+		id = strings.ToLower(id)
+	}
+	if r.models[base] == nil {
 		base = strings.ToLower(base)
 	}
 	for _, routes := range r.clientModelInfos {
@@ -68,14 +71,7 @@ func (r *ModelRegistry) visibleToLocked(client, id string) bool {
 }
 
 func (r *ModelRegistry) CodexModelAllowed(id string) bool {
-	id = strings.TrimSpace(id)
-	base := baseModelID(id)
 	r.mutex.RLock()
 	defer r.mutex.RUnlock()
-	for _, key := range []string{id, strings.ToLower(id), base, strings.ToLower(base)} {
-		if r.models[key] != nil {
-			return r.visibleToLocked("codex", key)
-		}
-	}
-	return ModelVisibleTo("codex", id)
+	return r.visibleToLocked("codex", strings.TrimSpace(id))
 }

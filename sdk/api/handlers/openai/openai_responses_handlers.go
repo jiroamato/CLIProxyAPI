@@ -27,6 +27,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/httpwire"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/interfaces"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/signature"
 	translatorcommon "github.com/router-for-me/CLIProxyAPI/v8/internal/translator/common"
 	sdkaccess "github.com/router-for-me/CLIProxyAPI/v8/sdk/access"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers"
@@ -993,7 +994,18 @@ func (h *OpenAIResponsesAPIHandler) prepareCodexRequestPayload(c *gin.Context, p
 	return doc.Bytes()
 }
 
-func codexModelError(model string) *interfaces.ErrorMessage {
+func codexRequestModel(body []byte) (string, bool) {
+	model, duplicate := signature.ExtractObjectFieldCheckingDuplicate(ojson.GetBytesNoCopy(body, "@this"), "model")
+	return strings.TrimSpace(model.String()), duplicate
+}
+
+func codexModelError(model string, duplicate bool) *interfaces.ErrorMessage {
+	if duplicate {
+		return &interfaces.ErrorMessage{
+			StatusCode: http.StatusBadRequest,
+			Error:      fmt.Errorf("duplicate model field in Codex request"),
+		}
+	}
 	if registry.GetGlobalRegistry().CodexModelAllowed(model) {
 		return nil
 	}
@@ -1004,8 +1016,8 @@ func codexModelError(model string) *interfaces.ErrorMessage {
 }
 
 func rejectCodexModel(h *handlers.BaseAPIHandler, c *gin.Context, body []byte) bool {
-	model := ojson.GetBytesNoCopy(body, "model").String()
-	if errMsg := codexModelError(h.ResolveRequestedModelName(model)); errMsg != nil {
+	model, duplicate := codexRequestModel(body)
+	if errMsg := codexModelError(h.ResolveRequestedModelName(model), duplicate); errMsg != nil {
 		c.JSON(errMsg.StatusCode, handlers.ErrorResponse{
 			Error: handlers.ErrorDetail{Message: errMsg.Error.Error(), Type: "invalid_request_error"},
 		})
