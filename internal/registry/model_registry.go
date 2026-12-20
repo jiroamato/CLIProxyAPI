@@ -45,7 +45,8 @@ type ModelInfo struct {
 	// SourceModelID identifies the provider model behind this published route.
 	SourceModelID string `json:"-"`
 	// MetadataModelID identifies the catalog key used to resolve client metadata.
-	MetadataModelID string `json:"-"`
+	MetadataModelID string   `json:"-"`
+	AliasTargets    []string `json:"-"`
 	// OAuthAlias is the configured alias that produced this route, before adding any auth prefix.
 	OAuthAlias string `json:"-"`
 	// OAuthAliasSource is the exact published source of that alias, including any suffix.
@@ -977,6 +978,7 @@ func cloneModelInfo(model *ModelInfo) *ModelInfo {
 		return nil
 	}
 	copyModel := *model
+	copyModel.AliasTargets = slices.Clone(model.AliasTargets)
 	if model.NativeCapabilities != nil {
 		copyCapabilities := *model.NativeCapabilities
 		if model.NativeCapabilities.WebSearch != nil {
@@ -1610,34 +1612,36 @@ func (r *ModelRegistry) LookupClientModelRoute(clientID string, modelIDs ...stri
 	r.mutex.RLock()
 	defer r.mutex.RUnlock()
 
+	info := r.clientModelInfoLocked(clientID, modelIDs...)
+	if info == nil {
+		return ClientModelRouteInfo{}
+	}
+	return ClientModelRouteInfo{
+		ID:                info.ID,
+		SourceModelID:     info.SourceModelID,
+		MetadataModelID:   info.MetadataModelID,
+		OAuthAlias:        info.OAuthAlias,
+		OAuthAliasSource:  info.OAuthAliasSource,
+		SupportsDecisions: info.SupportsDecisions,
+	}
+}
+
+func (r *ModelRegistry) clientModelInfoLocked(clientID string, modelIDs ...string) *ModelInfo {
 	models := r.clientModelInfos[clientID]
 	for _, modelID := range modelIDs {
 		if modelID == "" {
 			continue
 		}
-		info := models[modelID]
-		if info == nil {
-			for _, id := range r.clientModels[clientID] {
-				if strings.EqualFold(id, modelID) {
-					info = models[id]
-					if info != nil {
-						break
-					}
-				}
-			}
+		if info := models[modelID]; info != nil {
+			return info
 		}
-		if info != nil {
-			return ClientModelRouteInfo{
-				ID:                info.ID,
-				SourceModelID:     info.SourceModelID,
-				MetadataModelID:   info.MetadataModelID,
-				OAuthAlias:        info.OAuthAlias,
-				OAuthAliasSource:  info.OAuthAliasSource,
-				SupportsDecisions: info.SupportsDecisions,
+		for _, id := range r.clientModels[clientID] {
+			if strings.EqualFold(id, modelID) && models[id] != nil {
+				return models[id]
 			}
 		}
 	}
-	return ClientModelRouteInfo{}
+	return nil
 }
 
 // IsModelSuspendedForClient reports whether a model is currently suspended for a specific client.
@@ -1686,10 +1690,23 @@ func (r *ModelRegistry) IsModelQuotaExceededForClient(clientID, modelID string) 
 // Returns:
 //   - []map[string]any: List of available models in the requested format
 func (r *ModelRegistry) GetAvailableModels(handlerType string) []map[string]any {
+	return r.availableModels(handlerType, false)
+}
+
+// GetPublicModels applies client visibility before formatting drops canonical identities.
+func (r *ModelRegistry) GetPublicModels(handlerType string) []map[string]any {
+	return r.availableModels(handlerType, true)
+}
+
+func (r *ModelRegistry) availableModels(handlerType string, public bool) []map[string]any {
+	key := handlerType
+	if public {
+		key = "public:" + handlerType
+	}
 	now := r.now()
 
 	r.mutex.RLock()
-	if cache, ok := r.availableModelsCache[handlerType]; ok && (cache.expiresAt.IsZero() || now.Before(cache.expiresAt)) {
+	if cache, ok := r.availableModelsCache[key]; ok && (cache.expiresAt.IsZero() || now.Before(cache.expiresAt)) {
 		models := cloneModelMaps(cache.models)
 		r.mutex.RUnlock()
 		return models
@@ -1700,12 +1717,12 @@ func (r *ModelRegistry) GetAvailableModels(handlerType string) []map[string]any 
 	defer r.mutex.Unlock()
 	r.ensureAvailableModelsCacheLocked()
 
-	if cache, ok := r.availableModelsCache[handlerType]; ok && (cache.expiresAt.IsZero() || now.Before(cache.expiresAt)) {
+	if cache, ok := r.availableModelsCache[key]; ok && (cache.expiresAt.IsZero() || now.Before(cache.expiresAt)) {
 		return cloneModelMaps(cache.models)
 	}
 
-	models, expiresAt := r.buildAvailableModelsLocked(handlerType, now)
-	r.availableModelsCache[handlerType] = availableModelsCacheEntry{
+	models, expiresAt := r.buildAvailableModelsLocked(handlerType, now, public)
+	r.availableModelsCache[key] = availableModelsCacheEntry{
 		models:    cloneModelMaps(models),
 		expiresAt: expiresAt,
 	}
@@ -1808,14 +1825,23 @@ func modelRegistrationAvailability(registration *ModelRegistration, now time.Tim
 
 // GetAvailableModelInfos returns cloned metadata for all currently available models.
 func (r *ModelRegistry) GetAvailableModelInfos() []*ModelInfo {
+	return r.availableModelInfos(false)
+}
+
+// GetSharedModelInfos returns available models without a client-exclusive family.
+func (r *ModelRegistry) GetSharedModelInfos() []*ModelInfo {
+	return r.availableModelInfos(true)
+}
+
+func (r *ModelRegistry) availableModelInfos(sharedOnly bool) []*ModelInfo {
 	now := r.now()
 	r.mutex.RLock()
 	defer r.mutex.RUnlock()
 
 	result := make([]*ModelInfo, 0, len(r.models))
-	for _, registration := range r.models {
+	for id, registration := range r.models {
 		available, _ := modelRegistrationAvailability(registration, now)
-		if !available || registration == nil || registration.Info == nil {
+		if !available || registration == nil || registration.Info == nil || (sharedOnly && !r.visibleToLocked("", id)) {
 			continue
 		}
 		result = append(result, cloneModelInfo(registration.Info))
@@ -1826,16 +1852,16 @@ func (r *ModelRegistry) GetAvailableModelInfos() []*ModelInfo {
 	return result
 }
 
-func (r *ModelRegistry) buildAvailableModelsLocked(handlerType string, now time.Time) ([]map[string]any, time.Time) {
+func (r *ModelRegistry) buildAvailableModelsLocked(handlerType string, now time.Time, public bool) ([]map[string]any, time.Time) {
 	models := make([]map[string]any, 0, len(r.models))
 	var expiresAt time.Time
 
-	for _, registration := range r.models {
+	for id, registration := range r.models {
 		available, registrationExpiresAt := modelRegistrationAvailability(registration, now)
 		if !registrationExpiresAt.IsZero() && (expiresAt.IsZero() || registrationExpiresAt.Before(expiresAt)) {
 			expiresAt = registrationExpiresAt
 		}
-		if !available || registration == nil {
+		if !available || registration == nil || (public && !r.visibleToLocked(handlerType, id)) {
 			continue
 		}
 

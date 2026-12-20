@@ -2,6 +2,7 @@ package cliproxy
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -698,8 +699,7 @@ func applyModelPrefixes(models []*ModelInfo, prefix string, forceModelPrefix boo
 }
 
 type modelEntry interface {
-	GetName() string
-	GetAlias() string
+	coreauth.ModelAliasEntry
 	GetDisplayName() string
 	GetThinking() *registry.ThinkingSupport
 }
@@ -760,6 +760,7 @@ func buildOpenAICompatibilityConfigModels(compat *config.OpenAICompatibility) []
 	}
 	now := time.Now().Unix()
 	models := make([]*ModelInfo, 0, len(compat.Models))
+	pools := make(map[string][]string)
 	for i := range compat.Models {
 		model := compat.Models[i]
 		modelType := "openai-compatibility"
@@ -784,6 +785,13 @@ func buildOpenAICompatibilityConfigModels(compat *config.OpenAICompatibility) []
 		info.SupportedInputModalities = normalizeCompatConfigModalities(model.InputModalities)
 		info.SupportedOutputModalities = normalizeCompatConfigModalities(model.OutputModalities)
 		models = append(models, info)
+		key := strings.ToLower(info.ID)
+		pools[key] = append(pools[key], info.MetadataModelID)
+	}
+	for _, info := range models {
+		if targets := pools[strings.ToLower(info.ID)]; len(targets) > 1 {
+			info.AliasTargets = targets
+		}
 	}
 	return models
 }
@@ -815,6 +823,7 @@ func buildConfigModels[T modelEntry](models []T, ownedBy, modelType, metadataCha
 	if len(models) == 0 {
 		return nil
 	}
+	lookup := coreauth.CompileAPIKeyModelLookup(models)
 	now := time.Now().Unix()
 	out := make([]*ModelInfo, 0, len(models))
 	seen := make(map[string]struct{}, len(models))
@@ -831,6 +840,9 @@ func buildConfigModels[T modelEntry](models []T, ownedBy, modelType, metadataCha
 			continue
 		}
 		seen[key] = struct{}{}
+		if target := lookup(alias); target != "" && target != info.MetadataModelID {
+			info.AliasTargets = []string{target}
+		}
 		if model.GetThinking() != nil {
 			info.ExplicitThinking = true
 		}
@@ -1114,7 +1126,22 @@ func applyOAuthModelAliasForAuth(cfg *config.Config, provider, authKind string, 
 	if len(aliases) == 0 {
 		return models
 	}
-	return applyOAuthModelAliasEntries(aliases, models)
+	published := applyOAuthModelAliasEntries(aliases, models)
+	if coreauth.UsesPublishedCredentialModels(provider) {
+		return published
+	}
+	table := coreauth.CompileOAuthModelAliasTable(map[string][]config.OAuthModelAlias{channel: aliases})
+	auth := &coreauth.Auth{Provider: provider}
+	for i, model := range published {
+		target := table.Resolve(auth, model.ID).UpstreamModel
+		if target == "" || target == model.MetadataModelID {
+			continue
+		}
+		clone := cloneModelInfoForCatalogRoute(model)
+		clone.AliasTargets = append(slices.Clone(model.AliasTargets), target)
+		published[i] = &clone
+	}
+	return published
 }
 
 func oauthModelAliasesForAuth(cfg *config.Config, channel string, attributes map[string]string) []config.OAuthModelAlias {

@@ -109,10 +109,10 @@ func TestResponsesSSEPluginExecutorPostTerminalDisconnectReportsSuccess(t *testi
 				defer close(streamDone)
 				defer close(chunks)
 				chunks <- coreexecutor.StreamChunk{
-					Payload: []byte("event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":1,\"response\":{\"id\":\"resp_acp_sse_1\",\"status\":\"in_progress\",\"model\":\"agy/gemini-4-neon\"}}\n\n"),
+					Payload: []byte("event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":1,\"response\":{\"id\":\"resp_acp_sse_1\",\"status\":\"in_progress\",\"model\":\"agy/stream-test\"}}\n\n"),
 				}
 				chunks <- coreexecutor.StreamChunk{
-					Payload: []byte("event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":2,\"response\":{\"id\":\"resp_acp_sse_1\",\"status\":\"completed\",\"model\":\"agy/gemini-4-neon\",\"output\":[],\"usage\":{\"input_tokens\":168781,\"output_tokens\":1372,\"total_tokens\":170153}}}\n\n"),
+					Payload: []byte("event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":2,\"response\":{\"id\":\"resp_acp_sse_1\",\"status\":\"completed\",\"model\":\"agy/stream-test\",\"output\":[],\"usage\":{\"input_tokens\":168781,\"output_tokens\":1372,\"total_tokens\":170153}}}\n\n"),
 				}
 				// Simulate plugin teardown lag after response.completed until downstream finishes.
 				<-ctx.Done()
@@ -132,7 +132,7 @@ func TestResponsesSSEPluginExecutorPostTerminalDisconnectReportsSuccess(t *testi
 
 	reqCtx, cancelReq := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelReq()
-	httpReq, errReq := http.NewRequestWithContext(reqCtx, http.MethodPost, server.URL+"/v1/responses", strings.NewReader("{\"model\":\"agy/gemini-4-neon\",\"stream\":true,\"input\":[{\"role\":\"user\",\"content\":\"hi\"}]}"))
+	httpReq, errReq := http.NewRequestWithContext(reqCtx, http.MethodPost, server.URL+"/v1/responses", strings.NewReader("{\"model\":\"agy/stream-test\",\"stream\":true,\"input\":[{\"role\":\"user\",\"content\":\"hi\"}]}"))
 	if errReq != nil {
 		t.Fatalf("build POST request failed: %v", errReq)
 	}
@@ -184,10 +184,10 @@ func TestResponsesWebsocketPluginExecutorImmediateCloseAfterCompletedReportsSucc
 				defer close(streamDone)
 				defer close(chunks)
 				chunks <- coreexecutor.StreamChunk{
-					Payload: []byte("event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":1,\"response\":{\"id\":\"resp_acp_ws_1\",\"status\":\"in_progress\",\"model\":\"agy/gemini-4-neon\"}}\n\n"),
+					Payload: []byte("event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":1,\"response\":{\"id\":\"resp_acp_ws_1\",\"status\":\"in_progress\",\"model\":\"agy/stream-test\"}}\n\n"),
 				}
 				chunks <- coreexecutor.StreamChunk{
-					Payload: []byte("event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":2,\"response\":{\"id\":\"resp_acp_ws_1\",\"status\":\"completed\",\"model\":\"agy/gemini-4-neon\",\"output\":[],\"usage\":{\"input_tokens\":1616,\"output_tokens\":980,\"total_tokens\":2596}}}\n\n"),
+					Payload: []byte("event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":2,\"response\":{\"id\":\"resp_acp_ws_1\",\"status\":\"completed\",\"model\":\"agy/stream-test\",\"output\":[],\"usage\":{\"input_tokens\":1616,\"output_tokens\":980,\"total_tokens\":2596}}}\n\n"),
 				}
 				// Hold upstream open after response.completed to reproduce post-terminal close race.
 				<-ctx.Done()
@@ -214,7 +214,7 @@ func TestResponsesWebsocketPluginExecutorImmediateCloseAfterCompletedReportsSucc
 		t.Fatalf("set read deadline failed: %v", errDeadline)
 	}
 
-	if errWrite := conn.WriteMessage(websocket.TextMessage, []byte("{\"type\":\"response.create\",\"model\":\"agy/gemini-4-neon\",\"input\":[{\"role\":\"user\",\"content\":\"hi\"}]}")); errWrite != nil {
+	if errWrite := conn.WriteMessage(websocket.TextMessage, []byte("{\"type\":\"response.create\",\"model\":\"agy/stream-test\",\"input\":[{\"role\":\"user\",\"content\":\"hi\"}]}")); errWrite != nil {
 		t.Fatalf("write response.create failed: %v", errWrite)
 	}
 	for {
@@ -268,7 +268,7 @@ func TestResponsesWebsocketPluginExecutorEarlyCloseBeforeCompletedReportsFailure
 			go func() {
 				defer close(chunks)
 				chunks <- coreexecutor.StreamChunk{
-					Payload: []byte("event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":1,\"response\":{\"id\":\"resp_acp_ws_early\",\"status\":\"in_progress\",\"model\":\"agy/gemini-4-neon\"}}\n\n"),
+					Payload: []byte("event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":1,\"response\":{\"id\":\"resp_acp_ws_early\",\"status\":\"in_progress\",\"model\":\"agy/stream-test\"}}\n\n"),
 				}
 				<-ctx.Done()
 			}()
@@ -294,7 +294,7 @@ func TestResponsesWebsocketPluginExecutorEarlyCloseBeforeCompletedReportsFailure
 		t.Fatalf("set read deadline failed: %v", errDeadline)
 	}
 
-	if errWrite := conn.WriteMessage(websocket.TextMessage, []byte("{\"type\":\"response.create\",\"model\":\"agy/gemini-4-neon\",\"input\":[{\"role\":\"user\",\"content\":\"hi\"}]}")); errWrite != nil {
+	if errWrite := conn.WriteMessage(websocket.TextMessage, []byte("{\"type\":\"response.create\",\"model\":\"agy/stream-test\",\"input\":[{\"role\":\"user\",\"content\":\"hi\"}]}")); errWrite != nil {
 		t.Fatalf("write response.create failed: %v", errWrite)
 	}
 	_, data, errRead := conn.ReadMessage()
@@ -452,7 +452,7 @@ func TestResponsesWebsocketPluginExecutorAbruptTCPCloseBeforeCompletedReports499
 			go func() {
 				defer close(chunks)
 				chunks <- coreexecutor.StreamChunk{
-					Payload: []byte("event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":1,\"response\":{\"id\":\"resp_acp_ws_drop\",\"status\":\"in_progress\",\"model\":\"agy/gemini-4-neon\"}}\n\n"),
+					Payload: []byte("event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":1,\"response\":{\"id\":\"resp_acp_ws_drop\",\"status\":\"in_progress\",\"model\":\"agy/stream-test\"}}\n\n"),
 				}
 				<-ctx.Done()
 			}()
@@ -478,7 +478,7 @@ func TestResponsesWebsocketPluginExecutorAbruptTCPCloseBeforeCompletedReports499
 		t.Fatalf("set read deadline failed: %v", errDeadline)
 	}
 
-	if errWrite := conn.WriteMessage(websocket.TextMessage, []byte("{\"type\":\"response.create\",\"model\":\"agy/gemini-4-neon\",\"input\":[{\"role\":\"user\",\"content\":\"hi\"}]}")); errWrite != nil {
+	if errWrite := conn.WriteMessage(websocket.TextMessage, []byte("{\"type\":\"response.create\",\"model\":\"agy/stream-test\",\"input\":[{\"role\":\"user\",\"content\":\"hi\"}]}")); errWrite != nil {
 		t.Fatalf("write response.create failed: %v", errWrite)
 	}
 	_, data, errRead := conn.ReadMessage()

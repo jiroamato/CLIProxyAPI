@@ -290,7 +290,7 @@ func TestMuseCodeModelsUsesFullCPACatalogWithoutUpstreamRelay(t *testing.T) {
 		{ID: "gpt-6.1-sol", DisplayName: "GPT 6.1 Sol", OwnedBy: "openai", Type: "codex", ContextLength: 500000, MaxCompletionTokens: 128000, Thinking: &registry.ThinkingSupport{Levels: []string{"low", "medium", "high", "xhigh"}}, SupportedInputModalities: []string{"text", "image"}, SupportedOutputModalities: []string{"text"}},
 	})
 	registry.GetGlobalRegistry().RegisterClient("claude-muse-code-models-local", "claude", []*registry.ModelInfo{
-		{ID: "claude-sonnet-4-5-20250929", DisplayName: "Claude 4.5 Sonnet", OwnedBy: "anthropic", Type: "claude", ContextLength: 200000, MaxCompletionTokens: 64000, Thinking: &registry.ThinkingSupport{Min: 1024, Max: 128000, ZeroAllowed: true}, SupportedInputModalities: []string{"text", "image"}, SupportedOutputModalities: []string{"text"}},
+		{ID: "budget-model", DisplayName: "Claude 4.5 Sonnet", OwnedBy: "anthropic", Type: "claude", ContextLength: 200000, MaxCompletionTokens: 64000, Thinking: &registry.ThinkingSupport{Min: 1024, Max: 128000, ZeroAllowed: true}, SupportedInputModalities: []string{"text", "image"}, SupportedOutputModalities: []string{"text"}},
 	})
 	t.Cleanup(func() {
 		registry.GetGlobalRegistry().UnregisterClient(cred.ID)
@@ -317,7 +317,7 @@ func TestMuseCodeModelsUsesFullCPACatalogWithoutUpstreamRelay(t *testing.T) {
 	}
 
 	entries := parseAPIMuseCodeEntriesByID(t, rec.Body.Bytes())
-	for _, wantID := range []string{"muse-wonder-1.0", "muse-spark-1.3", "muse-image-1.0", "gpt-6.1-sol", "claude-sonnet-4-5-20250929"} {
+	for _, wantID := range []string{"muse-wonder-1.0", "muse-spark-1.3", "muse-image-1.0", "gpt-6.1-sol", "budget-model"} {
 		if _, ok := entries[wantID]; !ok {
 			t.Fatalf("missing expected model %q in /muse-code/models response: %s", wantID, rec.Body.String())
 		}
@@ -329,8 +329,8 @@ func TestMuseCodeModelsUsesFullCPACatalogWithoutUpstreamRelay(t *testing.T) {
 	if !museImg.Get("is_hidden").Bool() || museImg.Get("tool_call").Bool() {
 		t.Fatalf("muse-image-1.0 expected hidden with tool_call=false: %s", museImg.Raw)
 	}
-	if len(entries["claude-sonnet-4-5-20250929"].Get("metadata.muse-code.variants").Map()) == 0 {
-		t.Fatalf("claude-sonnet-4-5-20250929 should advertise derived reasoning variants")
+	if len(entries["budget-model"].Get("metadata.muse-code.variants").Map()) == 0 {
+		t.Fatalf("budget-model should advertise derived reasoning variants")
 	}
 }
 
@@ -466,7 +466,6 @@ func TestMuseCodeModelsSupportsHomeModeOAuthSettingsHotReloadAndPluginIntercepto
 
 	// 2. Full server.engine middleware chain in healthy Home mode:
 	//    - codex-free / codex-plus / codex-pro buckets match OAuthSettings["codex"]
-	//    - cross-route identity isolation (claude id=gpt-6.1-sol name=claude-opus-4-6 + codex-pro id=gpt-6.1-sol name=gpt-6.1-sol -> 272000)
 	//    - canonical upstream name enrichment without leaking internal fields
 	//    - explicit empty supportedInputModalities: []
 	//    - conservative multi-section merge
@@ -491,11 +490,11 @@ func TestMuseCodeModelsSupportsHomeModeOAuthSettingsHotReloadAndPluginIntercepto
 		}],
 		"claude": [{
 			"id": "gpt-6.1-sol",
-			"name": "claude-opus-4-6"
+			"name": "gpt-6.3-astra"
 		}, {
 			"id": "my-claude-alias",
-			"name": "claude-opus-4-6",
-			"display_name": "Aliased Claude"
+			"name": "gpt-6.3-astra",
+			"display_name": "Aliased Astra"
 		}, {
 			"id": "muse-wonder-1.0",
 			"owned_by": "meta",
@@ -542,7 +541,7 @@ func TestMuseCodeModelsSupportsHomeModeOAuthSettingsHotReloadAndPluginIntercepto
 			},
 			"claude": {
 				{
-					Name:             "claude-opus-4-6",
+					Name:             "gpt-6.3-astra",
 					MaxContextLength: 350000,
 				},
 			},
@@ -607,8 +606,6 @@ func TestMuseCodeModelsSupportsHomeModeOAuthSettingsHotReloadAndPluginIntercepto
 	if got := entries["gpt-free-model"].Get("metadata.muse-code.limit.context").Int(); got != 600000 {
 		t.Fatalf("codex-free gpt-free-model context = %d, want 600000", got)
 	}
-	// Cross-route identity isolation: claude (id=gpt-6.1-sol, name=claude-opus-4-6, 350k) +
-	// codex-pro (id=gpt-6.1-sol, name=gpt-6.1-sol, 272k) MUST cap context conservatively at 272000!
 	if got := entries["gpt-6.1-sol"].Get("metadata.muse-code.limit.context").Int(); got != 272000 {
 		t.Fatalf("cross-route Home gpt-6.1-sol context = %d, want 272000; entry=%s", got, entries["gpt-6.1-sol"].Raw)
 	}
@@ -617,7 +614,6 @@ func TestMuseCodeModelsSupportsHomeModeOAuthSettingsHotReloadAndPluginIntercepto
 	if plusAlias.Get("metadata.muse-code.limit.context").Int() != 750000 || !plusAlias.Get("metadata.muse-code.reasoning").Bool() {
 		t.Fatalf("codex-plus canonical name alias failed enrichment/settings: %s", plusAlias.Raw)
 	}
-	// claude canonical name ("claude-opus-4-6") enriches static metadata and matches OAuthSettings["claude"], without leaking internal keys.
 	claudeAlias := entries["my-claude-alias"]
 	if claudeAlias.Get("metadata.muse-code.limit.context").Int() != 350000 || !claudeAlias.Get("metadata.muse-code.variants.max").Exists() {
 		t.Fatalf("claude canonical name alias failed enrichment/settings: %s", claudeAlias.Raw)

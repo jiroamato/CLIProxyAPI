@@ -136,7 +136,8 @@ func TestDecodeCodexHomeAvailableModels(t *testing.T) {
 
 	raw := []byte(`{
 		"codex":[{"id":"model-b","display_name":"Model B"},{"id":"model-a"}],
-		"other":[{"name":"models/model-c","displayName":"Model C"},{"id":"model-a","display_name":"duplicate"}]
+		"other":[{"name":"models/model-c","displayName":"Model C"},{"id":"model-a","display_name":"duplicate"}],
+		"antigravity":[{"id":"claude-opus-5-5"},{"name":"models/gemini-4-neon"},{"id":"mixed"},{"id":"mixed","name":"models/gemini-4-neon"}]
 	}`)
 	models := decodeCodexHomeAvailableModels(raw)
 	if len(models) != 3 {
@@ -328,7 +329,7 @@ func TestRewriteCodexSpawnAgentDescriptionEnabledOptimizesTool(t *testing.T) {
 		Thinking: &registry.ThinkingSupport{
 			Levels: []string{"low", "medium", "high"},
 		},
-	}})
+	}, {ID: "claude-opus-5-5"}, {ID: "gemini-4-neon"}})
 	defer modelRegistry.UnregisterClient(clientID)
 
 	payload := []byte(`{"tools":[{"type":"namespace","name":"collaboration","tools":[{"type":"function","name":"spawn_agent","description":"Spawns an agent.","parameters":{"properties":{"message":{"type":"string","encrypted":true}}}}]}]}`)
@@ -345,6 +346,9 @@ func TestRewriteCodexSpawnAgentDescriptionEnabledOptimizesTool(t *testing.T) {
 	want := "- `" + modelID + "`: Test agent model. Reasoning efforts: low, medium (default), high."
 	if !strings.Contains(description, want) {
 		t.Fatalf("description does not contain dynamic model metadata: %q", description)
+	}
+	if strings.Contains(description, "claude-opus-5-5") || strings.Contains(description, "gemini-4-neon") {
+		t.Fatalf("spawn_agent advertised a model unavailable to Codex: %q", description)
 	}
 	if encrypted := ojson.GetBytesNoCopy(got, "tools.0.tools.0.parameters.properties.message.encrypted"); encrypted.Exists() {
 		t.Fatalf("spawn_agent message encrypted was not removed: %s", encrypted.Raw)
