@@ -760,6 +760,7 @@ func buildOpenAICompatibilityConfigModels(compat *config.OpenAICompatibility) []
 	}
 	now := time.Now().Unix()
 	models := make([]*ModelInfo, 0, len(compat.Models))
+	pools := make(map[string][]string)
 	for i := range compat.Models {
 		model := compat.Models[i]
 		modelType := "openai-compatibility"
@@ -784,6 +785,13 @@ func buildOpenAICompatibilityConfigModels(compat *config.OpenAICompatibility) []
 		info.SupportedInputModalities = normalizeCompatConfigModalities(model.InputModalities)
 		info.SupportedOutputModalities = normalizeCompatConfigModalities(model.OutputModalities)
 		models = append(models, info)
+		key := strings.ToLower(info.ID)
+		pools[key] = append(pools[key], info.MetadataModelID)
+	}
+	for _, info := range models {
+		if targets := pools[strings.ToLower(info.ID)]; len(targets) > 1 {
+			info.AliasTargets = targets
+		}
 	}
 	return models
 }

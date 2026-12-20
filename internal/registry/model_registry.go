@@ -45,7 +45,8 @@ type ModelInfo struct {
 	// SourceModelID identifies the provider model behind this published route.
 	SourceModelID string `json:"-"`
 	// MetadataModelID identifies the catalog key used to resolve client metadata.
-	MetadataModelID string `json:"-"`
+	MetadataModelID string   `json:"-"`
+	AliasTargets    []string `json:"-"`
 	// OAuthAlias is the configured alias that produced this route, before adding any auth prefix.
 	OAuthAlias string `json:"-"`
 	// OAuthAliasSource is the exact published source of that alias, including any suffix.
@@ -977,6 +978,7 @@ func cloneModelInfo(model *ModelInfo) *ModelInfo {
 		return nil
 	}
 	copyModel := *model
+	copyModel.AliasTargets = slices.Clone(model.AliasTargets)
 	if model.NativeCapabilities != nil {
 		copyCapabilities := *model.NativeCapabilities
 		if model.NativeCapabilities.WebSearch != nil {
@@ -1835,9 +1837,9 @@ func (r *ModelRegistry) availableModelInfos(sharedOnly bool) []*ModelInfo {
 	defer r.mutex.RUnlock()
 
 	result := make([]*ModelInfo, 0, len(r.models))
-	for _, registration := range r.models {
+	for id, registration := range r.models {
 		available, _ := modelRegistrationAvailability(registration, now)
-		if !available || registration == nil || registration.Info == nil || (sharedOnly && !registration.visibleTo("")) {
+		if !available || registration == nil || registration.Info == nil || (sharedOnly && !r.visibleToLocked("", id)) {
 			continue
 		}
 		result = append(result, cloneModelInfo(registration.Info))
@@ -1852,12 +1854,12 @@ func (r *ModelRegistry) buildAvailableModelsLocked(handlerType string, now time.
 	models := make([]map[string]any, 0, len(r.models))
 	var expiresAt time.Time
 
-	for _, registration := range r.models {
+	for id, registration := range r.models {
 		available, registrationExpiresAt := modelRegistrationAvailability(registration, now)
 		if !registrationExpiresAt.IsZero() && (expiresAt.IsZero() || registrationExpiresAt.Before(expiresAt)) {
 			expiresAt = registrationExpiresAt
 		}
-		if !available || registration == nil || (public && !registration.visibleTo(handlerType)) {
+		if !available || registration == nil || (public && !r.visibleToLocked(handlerType, id)) {
 			continue
 		}
 

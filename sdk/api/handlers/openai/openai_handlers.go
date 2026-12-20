@@ -135,7 +135,7 @@ func (h *OpenAIAPIHandler) rejectCodexChatModel(c *gin.Context, body []byte) boo
 		extra = cfg.Client.Codex.ExtraUserAgents
 	}
 	isCodex := auth.IsCodexClientUserAgent(c.GetHeader("User-Agent"), extra...) || isCodexResponsesClientRequest(c, extra...)
-	return isCodex && rejectCodexModel(c, body)
+	return isCodex && rejectCodexModel(h.BaseAPIHandler, c, body)
 }
 
 // ChatCompletions handles the /v1/chat/completions endpoint.

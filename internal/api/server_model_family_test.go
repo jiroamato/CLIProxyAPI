@@ -100,7 +100,7 @@ func TestModelFamilyRequests(t *testing.T) {
 	}
 	reg := registry.GetGlobalRegistry()
 	reg.RegisterClient(entry.ID, entry.Provider, []*registry.ModelInfo{
-		{ID: "allowed"}, {ID: "claude-sonnet-5"}, {ID: "gemini-4"},
+		{ID: "allowed"}, {ID: "claude-sonnet-5", Created: 100}, {ID: "gemini-4"},
 		{ID: "other", MetadataModelID: "models/gemini-4"},
 	})
 	t.Cleanup(func() { reg.UnregisterClient(entry.ID) })
@@ -123,6 +123,8 @@ func TestModelFamilyRequests(t *testing.T) {
 		post(base+"/responses", "team/models/GeMiNi-4(high)", "", false, 400)
 		post(base+"/responses/compact", "haiku-5", "", false, 400)
 		post(base+"/responses", "other(high)", "", false, 400)
+		post(base+"/responses", "OTHER(high)", "", false, 400)
+		post(base+"/responses/compact", "auto(high)", "", false, 400)
 	}
 	post("/v1/chat/completions", "gemini-4", "codex-rs/0.150", true, 400)
 	post("/v1/completions", "fable-5", "codex_cli_rs", false, 400)
@@ -147,7 +149,7 @@ func TestModelFamilyRequests(t *testing.T) {
 		}
 		<-done
 	}()
-	for _, model := range []string{"gemini-4", "allowed", "claude-sonnet-5"} {
+	for _, model := range []string{"gemini-4", "allowed", "claude-sonnet-5", "auto", "OTHER"} {
 		if errWrite := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"`+model+`","input":[]}`)); errWrite != nil {
 			t.Fatal(errWrite)
 		}

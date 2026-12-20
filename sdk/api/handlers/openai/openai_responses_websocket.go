@@ -498,7 +498,7 @@ func (h *OpenAIResponsesAPIHandler) authenticateResponsesWebsocketTurn(c *gin.Co
 		sourceReq = c.Request
 	}
 	if h == nil || h.AccessManager == nil || sourceReq == nil {
-		return "", codexModelError(requestModelName)
+		return "", codexModelError(h.responsesWebsocketResolvedModelName(requestModelName))
 	}
 	authBody := payload
 	if explicitModel == "" && requestModelName != "" && json.Valid(payload) {
@@ -532,7 +532,7 @@ func (h *OpenAIResponsesAPIHandler) authenticateResponsesWebsocketTurn(c *gin.Co
 			Error:      errors.New(msg),
 		}
 	}
-	if errMsg := codexModelError(requestModelName); errMsg != nil {
+	if errMsg := codexModelError(h.responsesWebsocketResolvedModelName(requestModelName)); errMsg != nil {
 		return "", errMsg
 	}
 	if result == nil {

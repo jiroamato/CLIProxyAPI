@@ -1003,8 +1003,9 @@ func codexModelError(model string) *interfaces.ErrorMessage {
 	}
 }
 
-func rejectCodexModel(c *gin.Context, body []byte) bool {
-	if errMsg := codexModelError(ojson.GetBytesNoCopy(body, "model").String()); errMsg != nil {
+func rejectCodexModel(h *handlers.BaseAPIHandler, c *gin.Context, body []byte) bool {
+	model := ojson.GetBytesNoCopy(body, "model").String()
+	if errMsg := codexModelError(h.ResolveRequestedModelName(model)); errMsg != nil {
 		c.JSON(errMsg.StatusCode, handlers.ErrorResponse{
 			Error: handlers.ErrorDetail{Message: errMsg.Error.Error(), Type: "invalid_request_error"},
 		})
@@ -1032,7 +1033,7 @@ func (h *OpenAIResponsesAPIHandler) Responses(c *gin.Context) {
 		return
 	}
 
-	if rejectCodexModel(c, rawJSON) || h.handleVideo(c, rawJSON) {
+	if rejectCodexModel(h.BaseAPIHandler, c, rawJSON) || h.handleVideo(c, rawJSON) {
 		return
 	}
 	rawJSON = h.prepareCodexRequestPayload(c, rawJSON)
@@ -1059,7 +1060,7 @@ func (h *OpenAIResponsesAPIHandler) Compact(c *gin.Context) {
 		return
 	}
 
-	if rejectCodexModel(c, rawJSON) {
+	if rejectCodexModel(h.BaseAPIHandler, c, rawJSON) {
 		return
 	}
 	doc := ojson.NewDoc(rawJSON)

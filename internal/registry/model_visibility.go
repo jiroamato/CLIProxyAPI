@@ -43,16 +43,17 @@ func ModelVisibleTo(client string, ids ...string) bool {
 	return true
 }
 
-func (m *ModelInfo) visibleTo(client string) bool {
-	return m == nil || ModelVisibleTo(client, m.ID, m.SourceModelID, m.MetadataModelID, m.Name, m.OAuthAliasSource)
-}
-
-func (r *ModelRegistration) visibleTo(client string) bool {
-	if !r.Info.visibleTo(client) {
+func (r *ModelRegistry) visibleToLocked(client, id string) bool {
+	if !ModelVisibleTo(client, id) {
 		return false
 	}
-	for _, info := range r.InfoByProvider {
-		if info != r.Info && !info.visibleTo(client) {
+	for _, routes := range r.clientModelInfos {
+		info := routes[id]
+		if info == nil {
+			continue
+		}
+		if !ModelVisibleTo(client, info.SourceModelID, info.MetadataModelID, info.Name, info.OAuthAliasSource) ||
+			!ModelVisibleTo(client, info.AliasTargets...) {
 			return false
 		}
 	}
@@ -60,14 +61,14 @@ func (r *ModelRegistration) visibleTo(client string) bool {
 }
 
 func (r *ModelRegistry) CodexModelAllowed(id string) bool {
-	if !ModelVisibleTo("codex", id) {
-		return false
-	}
+	id = strings.TrimSpace(id)
+	base := baseModelID(id)
 	r.mutex.RLock()
 	defer r.mutex.RUnlock()
-	reg := r.models[strings.TrimSpace(id)]
-	if reg == nil {
-		reg = r.models[baseModelID(id)]
+	for _, key := range []string{id, strings.ToLower(id), base, strings.ToLower(base)} {
+		if r.models[key] != nil {
+			return r.visibleToLocked("codex", key)
+		}
 	}
-	return reg == nil || reg.visibleTo("codex")
+	return ModelVisibleTo("codex", id)
 }

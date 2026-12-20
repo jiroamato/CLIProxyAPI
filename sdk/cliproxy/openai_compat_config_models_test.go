@@ -76,3 +76,22 @@ func joinModalities(modalities []string) string {
 	}
 	return out
 }
+
+func TestModelFamilyPooledAliases(t *testing.T) {
+	models := buildOpenAICompatibilityConfigModels(&config.OpenAICompatibility{
+		Models: []config.OpenAICompatibilityModel{
+			{Name: "gpt-6.3-astra", Alias: "mixed"},
+			{Name: "claude-opus-5-5", Alias: "mixed"},
+			{Name: "gpt-6.3-astra", Alias: "shared"},
+			{Name: "kimi-k2", Alias: "shared"},
+		},
+	})
+	reg := registry.GetGlobalRegistry()
+	reg.RegisterClient(t.Name(), "compat", applyModelPrefixes(models, "team", false))
+	t.Cleanup(func() { reg.UnregisterClient(t.Name()) })
+	for _, prefix := range []string{"", "team/"} {
+		if reg.CodexModelAllowed(prefix+"mixed") || !reg.CodexModelAllowed(prefix+"shared") {
+			t.Errorf("wrong Codex visibility for alias pools with prefix %q", prefix)
+		}
+	}
+}
