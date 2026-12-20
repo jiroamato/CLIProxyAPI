@@ -153,13 +153,17 @@ func TestModelFamilyRequests(t *testing.T) {
 	for _, path := range []string{"/v1/responses", "/v1/responses/compact", "/v1/chat/completions"} {
 		publishDefault()
 		post(path, "auto", "codex_app_server/0.150", false, 400)
-		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"allowed","model":"gemini-4","input":[]}`))
-		req.Header.Set("Authorization", "Bearer test-key")
-		req.Header.Set("User-Agent", "codex_cli_rs")
-		rr := httptest.NewRecorder()
-		server.engine.ServeHTTP(rr, req)
-		if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "duplicate model") {
-			t.Errorf("%s accepted ambiguous model fields: %d %s", path, rr.Code, rr.Body.String())
+	}
+	for _, path := range []string{"/v1/responses", "/v1/responses/compact", "/v1/chat/completions", "/v1/alpha/search"} {
+		for _, body := range []string{`{"model":"gemini-4","model":"allowed","input":[]}`, `{"model":"allowed","model":"gemini-4","input":[]}`} {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer test-key")
+			req.Header.Set("User-Agent", "codex_cli_rs")
+			rr := httptest.NewRecorder()
+			server.engine.ServeHTTP(rr, req)
+			if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "duplicate model") {
+				t.Errorf("%s accepted ambiguous model fields: %d %s", path, rr.Code, rr.Body.String())
+			}
 		}
 	}
 	if got := exec.calls.Load(); got != 0 {
