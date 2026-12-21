@@ -1421,9 +1421,12 @@ func normalizeResponsesWebsocketTerminalErrorPayload(payload []byte, errMsg *int
 	} else if respErrorNode := ojson.GetBytesNoCopy(payload, "response.error"); respErrorNode.Exists() && respErrorNode.IsObject() {
 		rawErr = []byte(respErrorNode.Raw)
 		promotedFromResponse = true
-	} else if isTOS || isResponsesWebsocketSubscriptionSharingUsageLimitPayload(payload) {
-		return buildResponsesWebsocketErrorPayload(errMsg)
 	} else {
+		hasPairedQuotaError := errMsg != nil && isResponsesWebsocketQuotaOrCooldownError(errMsg.Error) &&
+			ojson.Get(responsesWebsocketErrorBody(errMsg.Error), "error").IsObject()
+		if isTOS || isResponsesWebsocketSubscriptionSharingUsageLimitPayload(payload) || hasPairedQuotaError {
+			return buildResponsesWebsocketErrorPayload(errMsg)
+		}
 		return payload, nil
 	}
 	needsStatus429 := isResponsesWebsocketSubscriptionSharingUsageLimitPayload(payload) &&
