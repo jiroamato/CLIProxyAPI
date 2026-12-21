@@ -69,6 +69,9 @@ func TestOpenAICompatExecutorResponsesEarlyFinishTermination(t *testing.T) {
 		if !ok || status.StatusCode() != http.StatusBadGateway || strings.Contains(err.Error(), "apply_patch") {
 			t.Fatalf("want a tool stream gateway error, got %v, events=%v", err, names)
 		}
+		if truncated, ok := err.(cliproxyexecutor.StreamTruncatedError); !ok || !truncated.IsStreamTruncated() {
+			t.Fatalf("incomplete tool call must not trigger credential cooldown or replay: %v", err)
+		}
 		for _, name := range names {
 			switch name {
 			case "response.function_call_arguments.done", "response.output_item.done", "response.completed", "response.incomplete":
