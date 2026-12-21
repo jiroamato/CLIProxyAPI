@@ -626,6 +626,10 @@ func (e *OpenAICompatExecutor) executeStreamWithCredentials(ctx context.Context,
 				return true
 			}
 			if isDone {
+				if state, ok := param.(interface{ HasUnfinishedToolCall() bool }); ok && !terminalDelivered && state.HasUnfinishedToolCall() {
+					publishStreamError(statusErr{code: http.StatusBadGateway, msg: "upstream stream ended with incomplete tool call arguments", streamTruncated: true}, false)
+					return true
+				}
 				seenDone = true
 				terminalDelivered = true
 				return true
