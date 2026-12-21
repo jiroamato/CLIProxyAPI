@@ -1074,7 +1074,7 @@ func ConvertOpenAIChatCompletionsResponseToOpenAIResponses(ctx context.Context, 
 		if st.ToolInputError() != nil {
 			return out
 		}
-		if st.hasUnfinishedToolCall() {
+		if st.HasUnfinishedToolCall() {
 			return out
 		}
 		if len(st.Messages) == 0 && len(st.MsgItemAdded) == 0 && len(st.FuncItemAdded) == 0 && (len(st.Reasonings) == 0 || st.FinishReason == "") {
@@ -1179,6 +1179,7 @@ func ConvertOpenAIChatCompletionsResponseToOpenAIResponses(ctx context.Context, 
 		choices.ForEach(func(_, choice ojson.Result) bool {
 			idx := int(choice.Get("index").Int())
 			delta := choice.Get("delta")
+			continuedToolCall := false
 			if delta.Exists() {
 				// reasoning_content / reasoning / reasoning_details
 				for _, reasoningText := range collectOpenAIObjectReasoningTexts(delta) {
@@ -1243,6 +1244,7 @@ func ConvertOpenAIChatCompletionsResponseToOpenAIResponses(ctx context.Context, 
 								failPatch(key, fmt.Errorf("apply_patch arguments received after completion"))
 								return false
 							}
+							continuedToolCall = continuedToolCall || st.FuncArgsBuf[key].Len() > 0
 							st.FuncArgsBuf[key].WriteString(args.String())
 						}
 						emitToolItem(key, false)
@@ -1259,8 +1261,11 @@ func ConvertOpenAIChatCompletionsResponseToOpenAIResponses(ctx context.Context, 
 			// finish_reason triggers item-level finalization. The terminal event is
 			// deferred until [DONE] or transport finalization so late usage-only chunks
 			// can still populate response.usage.
-			if fr := choice.Get("finish_reason"); fr.Exists() && fr.String() != "" {
-				st.recordFinishReason(idx, fr.String())
+			fr := choice.Get("finish_reason").String()
+			if fr != "" {
+				st.recordFinishReason(idx, fr)
+			}
+			if fr != "" || (continuedToolCall && st.choiceFinishReason(idx) != "") {
 				finalizeOpenItems(idx)
 				st.CompletionPending = st.canFinalizeResponse()
 			}
@@ -1578,7 +1583,7 @@ func (st *oaiToResponsesState) choiceFinishReason(choiceIdx int) string {
 	return ""
 }
 
-func (st *oaiToResponsesState) hasUnfinishedToolCall() bool {
+func (st *oaiToResponsesState) HasUnfinishedToolCall() bool {
 	for key := range st.FuncArgsBuf {
 		if !st.FuncItemDone[key] {
 			return true
@@ -1601,7 +1606,7 @@ func (st *oaiToResponsesState) canFinalizeResponse() bool {
 			return false
 		}
 	}
-	if st.hasUnfinishedToolCall() {
+	if st.HasUnfinishedToolCall() {
 		return false
 	}
 	return st.ReasoningID == ""
