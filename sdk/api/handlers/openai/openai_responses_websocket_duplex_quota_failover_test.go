@@ -298,9 +298,8 @@ func TestResponsesWebsocketCodexDuplexQuotaFailoverReplays1012(t *testing.T) {
 		})
 	}
 
-	t.Run("single_credential_exposes_terminal_429", func(t *testing.T) {
+	checkSingleCredential := func(t *testing.T, quotaFrame string) {
 		model := "codex-duplex-quota-single"
-		quotaFrame := fmt.Sprintf(`{"type":"error","status":429,"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","resets_in_seconds":%d}}`, resetsInSeconds)
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			conn, errUpgrade := (&websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}).Upgrade(w, r, nil)
 			if errUpgrade != nil {
@@ -363,6 +362,12 @@ func TestResponsesWebsocketCodexDuplexQuotaFailoverReplays1012(t *testing.T) {
 		if got := ojson.GetBytesNoCopy(errFrame, "error.type").String(); got != "usage_limit_reached" {
 			t.Fatalf("error frame error.type = %q, want usage_limit_reached: %s", got, errFrame)
 		}
+		if got := ojson.GetBytesNoCopy(errFrame, "error.message").String(); got != "The usage limit has been reached" {
+			t.Fatalf("error frame lost the quota message: %s", errFrame)
+		}
+		if got := ojson.GetBytesNoCopy(errFrame, "error.resets_in_seconds").Int(); got != resetsInSeconds {
+			t.Fatalf("error frame error.resets_in_seconds = %d, want %d: %s", got, resetsInSeconds, errFrame)
+		}
 		if _, extraFrame, errClose := conn.ReadMessage(); errClose == nil {
 			t.Fatalf("expected socket close after terminal 429 frame, got: %s", extraFrame)
 		}
@@ -374,6 +379,13 @@ func TestResponsesWebsocketCodexDuplexQuotaFailoverReplays1012(t *testing.T) {
 		if !primaryAuth.Unavailable && (modelState == nil || !modelState.Unavailable) {
 			t.Fatalf("single credential cooldown was not recorded: auth.Unavailable=%v modelState=%+v", primaryAuth.Unavailable, modelState)
 		}
+	}
+
+	t.Run("single_credential_exposes_terminal_429", func(t *testing.T) {
+		checkSingleCredential(t, fmt.Sprintf(`{"type":"error","status":429,"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","resets_in_seconds":%d}}`, resetsInSeconds))
+	})
+	t.Run("single_credential_normalizes_flat_terminal_429", func(t *testing.T) {
+		checkSingleCredential(t, fmt.Sprintf(`{"type":"error","status":429,"error_type":"usage_limit_reached","message":"The usage limit has been reached","resets_in_seconds":%d}`, resetsInSeconds))
 	})
 
 	t.Run("non_quota_client_revocation_401_preserved", func(t *testing.T) {

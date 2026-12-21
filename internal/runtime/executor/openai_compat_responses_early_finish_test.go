@@ -2,6 +2,7 @@ package executor
 
 import (
 	"bytes"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -37,6 +38,44 @@ func parseCompatResponsesSSE(t *testing.T, raw string) ([]string, []ojson.Result
 		payloads = append(payloads, parsed)
 	}
 	return names, payloads
+}
+
+func TestOpenAICompatExecutorResponsesEarlyFinishTermination(t *testing.T) {
+	request := []byte(`{"model":"test","input":"fixture","stream":true,"tools":[{"type":"function","name":"probe"}]}`)
+	const first = `data: {"id":"r1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"probe","arguments":"{"}}]},"finish_reason":"tool_calls"}]}` + "\n\n"
+
+	t.Run("valid continuation with null finish reason and clean EOF", func(t *testing.T) {
+		const tail = `data: {"id":"r1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"model\":\"x\"}"}}]},"finish_reason":null}]}` + "\n\n"
+		out, err := executeCompatPatch(t, first+tail, request)
+		names, events := parseCompatResponsesSSE(t, out)
+		if err != nil {
+			t.Fatalf("valid continuation failed: %v, events=%v", err, names)
+		}
+		const wantArgs = `{"model":"x"}`
+		if len(names) < 3 || strings.Join(names[len(names)-3:], " ") != "response.function_call_arguments.done response.output_item.done response.completed" {
+			t.Fatalf("unexpected terminal events: %v", names)
+		}
+		for i, path := range []string{"arguments", "item.arguments", "response.output.0.arguments"} {
+			if got := events[len(events)-3+i].Get(path).String(); got != wantArgs {
+				t.Fatalf("%s = %q, want %q", path, got, wantArgs)
+			}
+		}
+	})
+
+	t.Run("incomplete arguments at DONE", func(t *testing.T) {
+		out, err := executeCompatPatch(t, first+compatPatchDone, request)
+		names, _ := parseCompatResponsesSSE(t, out)
+		status, ok := err.(interface{ StatusCode() int })
+		if !ok || status.StatusCode() != http.StatusBadGateway || strings.Contains(err.Error(), "apply_patch") {
+			t.Fatalf("want a tool stream gateway error, got %v, events=%v", err, names)
+		}
+		for _, name := range names {
+			switch name {
+			case "response.function_call_arguments.done", "response.output_item.done", "response.completed", "response.incomplete":
+				t.Fatalf("incomplete arguments emitted %s, events=%v", name, names)
+			}
+		}
+	})
 }
 
 func TestOpenAICompatExecutorResponsesEarlyFinishReasonToolCall(t *testing.T) {
