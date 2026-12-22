@@ -4,7 +4,10 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/MoeForge/moego/ojson"
 	log "github.com/sirupsen/logrus"
@@ -118,6 +121,53 @@ func (s *docJSONScanner) readSmallString(maxBytes int) (value string, truncated 
 			}
 			return "", true, nil
 		}
+	}
+}
+
+func (s *docJSONScanner) readTrimmedString() (string, error) {
+	raw := []byte{'"'}
+	end := len(raw)
+	var hex [4]byte
+	for {
+		r, _, errRead := s.br.ReadRune()
+		if errRead != nil {
+			return "", errRead
+		}
+		if r == '"' {
+			return ojson.ParseBytes(append(raw[:end], '"')).String(), nil
+		}
+		start := len(raw)
+		raw = utf8.AppendRune(raw, r)
+		space := unicode.IsSpace(r)
+		if r == '\\' {
+			b, errEscape := s.br.ReadByte()
+			if errEscape != nil {
+				return "", errEscape
+			}
+			raw = append(raw, b)
+			space = b == 'n' || b == 't' || b == 'r' || b == 'f'
+			if b == 'u' {
+				if _, errHex := io.ReadFull(s.br, hex[:]); errHex != nil {
+					return "", errHex
+				}
+				code, errParse := strconv.ParseUint(string(hex[:]), 16, 16)
+				if errParse != nil {
+					return "", errDocScanInvalid
+				}
+				raw = append(raw, hex[:]...)
+				space = unicode.IsSpace(rune(code))
+			}
+		}
+		if space {
+			if start == 1 || start > docScannerMaxSmallString {
+				raw = raw[:start]
+			}
+			continue
+		}
+		if len(raw)-1 > docScannerMaxSmallString {
+			return "", s.skipString()
+		}
+		end = len(raw)
 	}
 }
 
@@ -354,14 +404,9 @@ func docExtractLastConfigurationUpdateEffort(doc *ojson.Doc) string {
 									if !rkTrunc && rk == "effort" && !hasEffort {
 										hasEffort = true
 										if rvFirst == '"' {
-											val, vTrunc, errStr := s.readSmallString(docScannerMaxSmallString)
-											if errStr != nil {
-												return true, errStr
-											}
-											if !vTrunc {
-												effort = val
-											}
-											return false, nil
+											var errStr error
+											effort, errStr = s.readTrimmedString()
+											return false, errStr
 										}
 										return false, s.skipValue(rvFirst)
 									}
@@ -375,10 +420,8 @@ func docExtractLastConfigurationUpdateEffort(doc *ojson.Doc) string {
 					if errItem != nil {
 						return true, errItem
 					}
-					if itemType == "configuration_update" {
-						if normalized := strings.ToLower(strings.TrimSpace(effort)); normalized != "" {
-							lastEffort = normalized
-						}
+					if itemType == "configuration_update" && effort != "" {
+						lastEffort = strings.ToLower(effort)
 					}
 				} else if errSkip := s.skipValue(elemFirst); errSkip != nil {
 					return true, errSkip
@@ -424,14 +467,9 @@ func (s *docJSONScanner) scanToolTypesArray() (hasImageGen, hasOther bool, err e
 				if !tkTrunc && tk == "type" && !hasType {
 					hasType = true
 					if tvFirst == '"' {
-						val, vTrunc, errStr := s.readSmallString(docScannerMaxSmallString)
-						if errStr != nil {
-							return true, errStr
-						}
-						if !vTrunc {
-							toolType = val
-						}
-						return false, nil
+						var errStr error
+						toolType, errStr = s.readTrimmedString()
+						return false, errStr
 					}
 					return false, s.skipValue(tvFirst)
 				}
@@ -440,7 +478,7 @@ func (s *docJSONScanner) scanToolTypesArray() (hasImageGen, hasOther bool, err e
 			if errTool != nil {
 				return hasImageGen, hasOther, errTool
 			}
-			if strings.TrimSpace(toolType) == "image_generation" {
+			if toolType == "image_generation" {
 				hasImageGen = true
 			} else {
 				hasOther = true
@@ -506,20 +544,15 @@ func docScanAdditionalToolKinds(doc *ojson.Doc) (hasImageGen, hasOther bool) {
 						if !ikTrunc && ik == "type" && !hasType {
 							hasType = true
 							if ivFirst == '"' {
-								val, vTrunc, errStr := s.readSmallString(docScannerMaxSmallString)
-								if errStr != nil {
-									return true, errStr
-								}
-								if !vTrunc {
-									itemType = val
-								}
-								return false, nil
+								var errStr error
+								itemType, errStr = s.readTrimmedString()
+								return false, errStr
 							}
 							return false, s.skipValue(ivFirst)
 						}
 						if !ikTrunc && ik == "tools" && !hasTools {
 							hasTools = true
-							if ivFirst == '[' && (!hasType || strings.TrimSpace(itemType) == "additional_tools") {
+							if ivFirst == '[' && (!hasType || itemType == "additional_tools") {
 								img, other, errTools := s.scanToolTypesArray()
 								if errTools != nil {
 									return true, errTools
@@ -535,7 +568,7 @@ func docScanAdditionalToolKinds(doc *ojson.Doc) (hasImageGen, hasOther bool) {
 					if errItem != nil {
 						return true, errItem
 					}
-					if strings.TrimSpace(itemType) == "additional_tools" {
+					if itemType == "additional_tools" {
 						hasImageGen = hasImageGen || itemImageGen
 						hasOther = hasOther || itemOther
 					}
