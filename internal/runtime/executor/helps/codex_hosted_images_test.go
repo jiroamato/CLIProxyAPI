@@ -12,6 +12,7 @@ import (
 )
 
 func TestValidateCodexHostedImageGenerationDoc(t *testing.T) {
+	padding := strings.Repeat(" ", 64<<10)
 	for _, tc := range []struct {
 		name   string
 		body   string
@@ -22,6 +23,10 @@ func TestValidateCodexHostedImageGenerationDoc(t *testing.T) {
 		{"explicit_with_other_tools", `{"tools":[{"type":"function","name":"lookup"},{"type":"image_generation"}],"tool_choice":{"type":"image_generation"}}`, true},
 		{"allowed_required", `{"tools":[{"type":"function","name":"lookup"},{"type":"image_generation"}],"tool_choice":{"type":"allowed_tools","mode":"required","tools":[{"type":"image_generation"}]}}`, true},
 		{"additional_explicit", `{"input":[{"type":"additional_tools","tools":[{"type":"image_generation"}]}],"tool_choice":{"type":"image_generation"}}`, true},
+		{"padded_item", `{"input":[{"type":"` + padding + `additional_tools","tools":[{"type":"image_generation"}]}],"tool_choice":{"type":"image_generation"}}`, true},
+		{"padded_tool", `{"input":[{"type":"additional_tools","tools":[{"type":"` + padding + `image_generation"}]}],"tool_choice":{"type":"image_generation"}}`, true},
+		{"escaped_padding", `{"input":[{"tools":[{"type":"\u2003image\u005fgeneration` + padding + `"}],"type":"\tadditional_tools\u00a0"}],"tool_choice":"required"}`, true},
+		{"padded_prefix_only", `{"input":[{"type":"additional_tools","tools":[{"type":"image_generation` + padding + `other"}]}],"tool_choice":"required"}`, false},
 		{"additional_required", `{"input":[{"type":"additional_tools","tools":[{"type":"image_generation"}]}],"tool_choice":"required"}`, true},
 		{"omitted", `{"tools":[{"type":"image_generation"}]}`, false},
 		{"auto", `{"tools":[{"type":"image_generation"}],"tool_choice":"auto"}`, false},
