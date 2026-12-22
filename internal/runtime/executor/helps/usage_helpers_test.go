@@ -1002,6 +1002,35 @@ func TestUsageReporterSetTranslatedReasoningEffortCodexConfigurationUpdate(t *te
 	}
 }
 
+func TestUsageReporterPaddedConfigurationUpdate(t *testing.T) {
+	padding := strings.Repeat(" ", 64<<10)
+	escaped := strings.Repeat(`\u2003\t`, 16<<10)
+	for _, tc := range []struct {
+		name, effort, want string
+	}{
+		{"leading", padding + "HIGH", "high"},
+		{"trailing", "HIGH" + padding, "high"},
+		{"escaped", escaped + `H\u0049GH` + escaped, "high"},
+		{"internal_spaces", padding + `X \tHIGH`, "x \thigh"},
+		{"blank", escaped, "low"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := ojson.NewDocString(`{"reasoning":{"effort":"minimal"},"input":[
+				{"type":"configuration_update","reasoning":{"effort":"low"}},
+				{"type":"configuration_update","reasoning":{"effort":"` + tc.effort + `"}},
+				{"type":"configuration_update","reasoning":{"effort":" \n"}},
+				{"type":" configuration_update","reasoning":{"effort":"medium"}},
+				{"type":"configuration_update","reasoning":{"effort ":"medium"}}
+			]}`)
+			reporter := NewUsageReporter(t.Context(), "codex", "gpt-6-astra", nil)
+			reporter.SetTranslatedCodexRequestMetadataDoc(doc, nil, "codex")
+			if got := reporter.buildRecord(usage.Detail{TotalTokens: 10}, false).ReasoningEffort; got != tc.want {
+				t.Fatalf("reasoning effort = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestUsageReporterSetTranslatedReasoningEffortConfigurationUpdateAfterCleanup(t *testing.T) {
 	const source = `{"reasoning":{"effort":"xhigh"},"input":[{"type":"configuration_update","reasoning":{"effort":"medium"}},{"type":"configuration_update","reasoning":{"effort":"low"}},{"role":"user","content":"ok"}]}`
 	for _, tc := range []struct {
