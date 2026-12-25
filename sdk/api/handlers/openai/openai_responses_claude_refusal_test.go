@@ -21,11 +21,11 @@ import (
 func newClaudeRefusalTestHandler(t *testing.T, details string) *OpenAIResponsesAPIHandler {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	const model = "claude-refusal-9264"
+	const model = "fixture-refusal-9264"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprintf(w, `event: message_start
-data: {"type":"message_start","message":{"id":"msg_refusal","type":"message","role":"assistant","model":"claude-refusal-9264","content":[],"usage":{"input_tokens":7,"output_tokens":0}}}
+data: {"type":"message_start","message":{"id":"msg_refusal","type":"message","role":"assistant","model":"fixture-refusal-9264","content":[],"usage":{"input_tokens":7,"output_tokens":0}}}
 
 event: message_delta
 data: {"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":%s},"usage":{"output_tokens":2}}
@@ -68,7 +68,7 @@ func TestResponsesStreamClaudeRefusalDetails(t *testing.T) {
 			h := newClaudeRefusalTestHandler(t, tc.details)
 			recorder := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(recorder)
-			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"claude-refusal-9264","input":"hello","stream":true}`))
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"fixture-refusal-9264","input":"hello","stream":true}`))
 			c.Request.Header.Set("Content-Type", "application/json")
 			c.Request.Header.Set("User-Agent", tc.userAgent)
 			h.Responses(c)
@@ -134,7 +134,7 @@ func TestResponsesWebsocketClaudeRefusalRedactsDetails(t *testing.T) {
 			t.Errorf("expected a sanitized refusal in the websocket timeline: %s", body)
 		}
 	})
-	if errWrite := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"claude-refusal-9264","input":[{"role":"user","content":"hello"}]}`)); errWrite != nil {
+	if errWrite := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"fixture-refusal-9264","input":[{"role":"user","content":"hello"}]}`)); errWrite != nil {
 		t.Fatal(errWrite)
 	}
 	for {
