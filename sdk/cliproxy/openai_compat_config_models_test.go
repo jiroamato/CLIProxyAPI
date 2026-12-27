@@ -5,6 +5,7 @@ import (
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/modelcatalog/publication"
 )
 
 func TestBuildOpenAICompatibilityConfigModels_InputModalities(t *testing.T) {
@@ -87,7 +88,7 @@ func TestModelFamilyPooledAliases(t *testing.T) {
 		},
 	})
 	reg := registry.GetGlobalRegistry()
-	reg.RegisterClient(t.Name(), "compat", applyModelPrefixes(models, "team", false))
+	reg.RegisterClient(t.Name(), "compat", publication.ApplyModelPrefixes(models, "team", false))
 	t.Cleanup(func() { reg.UnregisterClient(t.Name()) })
 	for _, prefix := range []string{"", "team/"} {
 		if reg.CodexModelAllowed(prefix+"mixed") || !reg.CodexModelAllowed(prefix+"shared") {
