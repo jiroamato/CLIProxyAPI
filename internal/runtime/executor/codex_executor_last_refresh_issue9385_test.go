@@ -294,6 +294,37 @@ func TestCodexExecutorRefreshDiskRotationReplacesCompleteOuterSnapshotWithoutMix
 }
 
 func TestCodexDiskAliasesAuthenticateAfterAdoption(t *testing.T) {
+	transport := http.DefaultTransport
+	http.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("disk adoption attempted a network refresh")
+		return nil, http.ErrNotSupported
+	})
+	t.Cleanup(func() { http.DefaultTransport = transport })
+
+	t.Run("partial disk record", func(t *testing.T) {
+		dir := t.TempDir()
+		file := filepath.Join(dir, "codex.json")
+		if err := os.WriteFile(file, []byte(`{"type":"codex","use_siwc":true,"siwc":{"client_id":"client"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		a := &cliproxyauth.Auth{
+			ID: "codex.json", Provider: "codex",
+			Attributes: map[string]string{cliproxyauth.AttributePath: file},
+			Metadata: map[string]any{
+				"type": "codex", "use_siwc": true,
+				"siwc": map[string]any{"accessToken": "memory-only", "refreshToken": "memory-grant", "client_id": "client"},
+			},
+		}
+		e := NewCodexExecutor(&config.Config{AuthDir: dir})
+		got, err := e.Refresh(t.Context(), a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cliproxyauth.CodexGrantRefreshPlan(got, time.Now(), cliproxyauth.CodexGrantRefreshOptions{Force: true}).SIWC {
+			t.Fatal("promoted an in-memory grant missing from disk")
+		}
+	})
+
 	for _, path := range []string{"stage", "refresh", "persist refresh"} {
 		t.Run(path, func(t *testing.T) {
 			dir := t.TempDir()
