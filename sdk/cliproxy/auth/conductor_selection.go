@@ -3670,12 +3670,20 @@ func routeProvidersFromContext(ctx context.Context) []string {
 }
 
 type poolAvailabilitySnapshot struct {
-	earliest          time.Time
+	earliestExcluded  time.Time
+	earliestOther     time.Time
 	hasUnblocked      bool
 	hasOtherUnblocked bool
 	hasQuotaCooldown  bool
 	totalCandidates   int
 	otherCandidates   int
+}
+
+func (s poolAvailabilitySnapshot) earliest() time.Time {
+	if s.earliestOther.IsZero() || (!s.earliestExcluded.IsZero() && s.earliestExcluded.Before(s.earliestOther)) {
+		return s.earliestExcluded
+	}
+	return s.earliestOther
 }
 
 func (m *Manager) inspectPoolAvailabilityForModelAt(
@@ -3741,11 +3749,8 @@ func (m *Manager) inspectPoolAvailabilityForModelAt(
 			continue
 		}
 		snap.totalCandidates++
-		isOther := false
-		if hasExcluded {
-			_, isExcluded := excluded[candidate.ID]
-			isOther = !isExcluded
-		}
+		_, isExcluded := excluded[candidate.ID]
+		isOther := hasExcluded && !isExcluded
 		if isOther {
 			snap.otherCandidates++
 		}
@@ -3770,8 +3775,12 @@ func (m *Manager) inspectPoolAvailabilityForModelAt(
 		// or 502/503 transient_error cooldown), matching how selection computes
 		// the earliest availability.
 		if reason != blockReasonDisabled && !next.IsZero() && next.After(now) {
-			if snap.earliest.IsZero() || next.Before(snap.earliest) {
-				snap.earliest = next
+			earliest := &snap.earliestOther
+			if isExcluded {
+				earliest = &snap.earliestExcluded
+			}
+			if earliest.IsZero() || next.Before(*earliest) {
+				*earliest = next
 			}
 		}
 	}
@@ -3788,8 +3797,8 @@ func (m *Manager) earliestPoolCooldownForModelAt(ctx context.Context, providers 
 	if snap.hasUnblocked {
 		return time.Time{}, true, false
 	}
-	if snap.totalCandidates > 0 && snap.hasQuotaCooldown && !snap.earliest.IsZero() {
-		return snap.earliest, false, true
+	if deadline := snap.earliest(); snap.totalCandidates > 0 && snap.hasQuotaCooldown && !deadline.IsZero() {
+		return deadline, false, true
 	}
 	return time.Time{}, false, false
 }
@@ -3866,7 +3875,7 @@ func (m *Manager) annotatePoolCooldownTerminalErrorWithAttemptedAt(ctx context.C
 		if snap.hasUnblocked {
 			return lastErr
 		}
-		deadline := snap.earliest
+		deadline := snap.earliest()
 		if deadline.IsZero() && !selectionCooldownDeadline.IsZero() && selectionCooldownDeadline.After(now) {
 			deadline = selectionCooldownDeadline
 		}
@@ -3944,27 +3953,22 @@ func (m *Manager) reconcilePoolCooldownTerminalErrorAt(ctx context.Context, prov
 	if snap.totalCandidates == 0 {
 		return err
 	}
-	deadline := snap.earliest
 	hasQuota := snap.hasQuotaCooldown
 	if trimmedFailed != "" {
 		if snap.hasOtherUnblocked {
 			return err
 		}
 		if hint := errorRetryAfterHintDuration(err, now); hint > 0 {
-			failedDeadline := now.Add(hint)
+			snap.earliestExcluded = laterTime(snap.earliestExcluded, now.Add(hint))
 			hasQuota = true
-			if deadline.IsZero() || failedDeadline.Before(deadline) {
-				deadline = failedDeadline
-			}
 		} else if hasExistingPool && !existingPool.deadline.IsZero() {
+			snap.earliestExcluded = laterTime(snap.earliestExcluded, existingPool.deadline)
 			hasQuota = true
-			if deadline.IsZero() || existingPool.deadline.Before(deadline) {
-				deadline = existingPool.deadline
-			}
 		}
 	} else if snap.hasUnblocked {
 		return err
 	}
+	deadline := snap.earliest()
 	if !hasQuota || deadline.IsZero() {
 		return err
 	}
@@ -4031,8 +4035,7 @@ func (m *Manager) annotateMidStreamOverloadRetryAfterAt(ctx context.Context, pro
 	if snap.hasOtherUnblocked {
 		return &poolRetryAfterError{cause: err}
 	}
-	if snap.otherCandidates > 0 && !snap.earliest.IsZero() && snap.earliest.After(now) {
-		deadline := snap.earliest
+	if deadline := snap.earliest(); snap.otherCandidates > 0 && !deadline.IsZero() && deadline.After(now) {
 		if hint := errorRetryAfterHintDuration(err, now); hint > 0 {
 			if failedDeadline := now.Add(hint); failedDeadline.Before(deadline) {
 				deadline = failedDeadline
