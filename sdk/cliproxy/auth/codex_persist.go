@@ -129,6 +129,7 @@ func reconcileCodexPersistedLastRefresh(before, auth *Auth) {
 	if before == nil || auth == nil {
 		return
 	}
+	codex.NormalizeDiskSIWC(auth.Metadata)
 	outerChanged := outerCredentialsChanged(before, auth)
 	if outerChanged {
 		clearRefreshTimestampAttributes(auth)

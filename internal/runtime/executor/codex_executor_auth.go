@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -248,6 +249,7 @@ func (e *CodexExecutor) refreshLocked(ctx context.Context, auth *cliproxyauth.Au
 				diskRotatedSIWC = true
 				auth.Metadata["siwc"] = cloneSIWCMap(diskSIWC)
 			}
+			codexauth.NormalizeDiskSIWC(auth.Metadata)
 		}
 		if diskUse, hasDiskUse := diskMap["use_siwc"]; hasDiskUse {
 			auth.Metadata["use_siwc"] = diskUse
@@ -286,6 +288,24 @@ func (e *CodexExecutor) refreshLocked(ctx context.Context, auth *cliproxyauth.Au
 	needOuter, needSIWC := plan.Outer, plan.SIWC
 	forwardSIWC := homeEnabled && needSIWC && siwcRefreshToken == ""
 
+	recordPatch := func(outerRefreshed, siwcRefreshed bool) *codexauth.CredentialRefreshPatch {
+		after := auth.Metadata
+		if diskRotatedSIWC && !siwcRefreshed {
+			after = maps.Clone(after)
+			after["siwc"] = diskBaseline["siwc"]
+		}
+		patch := codexauth.NewCredentialRefreshPatchWithDiskBaseline(beforeRefresh.Metadata, diskBaseline, after, outerRefreshed || diskRotatedOuter, siwcRefreshed || diskRotatedSIWC)
+		patch.SetUpstreamRefreshed(outerRefreshed || siwcRefreshed)
+		patch.SetAllowDiskAPIKeyMetadata(pluginOverrodeDiskAPIKey)
+		auth.CodexRefreshPatch = patch
+		if storage, ok := auth.Storage.(*codexauth.CodexTokenStorage); ok && storage != nil {
+			clonedStorage := *storage
+			clonedStorage.RefreshPatch = patch
+			auth.Storage = &clonedStorage
+		}
+		return patch
+	}
+
 	if !needOuter && !needSIWC {
 		if !diskRotatedOuter && !diskRotatedSIWC && (plan.RejectedOuter || plan.RejectedSIWC) {
 			if auth.RefreshError != nil {
@@ -294,15 +314,7 @@ func (e *CodexExecutor) refreshLocked(ctx context.Context, auth *cliproxyauth.Au
 			return nil, statusErr{code: http.StatusUnauthorized, msg: "codex executor: refresh token is invalid; sign-in required"}
 		}
 		// A skipped refresh must not verify renewal or clear access-token rejection.
-		patch := codexauth.NewCredentialRefreshPatchWithDiskBaseline(beforeRefresh.Metadata, diskBaseline, auth.Metadata, diskRotatedOuter, diskRotatedSIWC)
-		patch.SetUpstreamRefreshed(false)
-		patch.SetAllowDiskAPIKeyMetadata(pluginOverrodeDiskAPIKey)
-		auth.CodexRefreshPatch = patch
-		if storage, ok := auth.Storage.(*codexauth.CodexTokenStorage); ok && storage != nil {
-			clonedStorage := *storage
-			clonedStorage.RefreshPatch = patch
-			auth.Storage = &clonedStorage
-		}
+		recordPatch(false, false)
 		return auth, nil
 	}
 
@@ -411,16 +423,8 @@ func (e *CodexExecutor) refreshLocked(ctx context.Context, auth *cliproxyauth.Au
 		log.Warnf("codex executor: outer token refreshed but SIWC token refresh failed for %s: %v", auth.ID, siwcErr)
 	}
 
-	patch := codexauth.NewCredentialRefreshPatchWithDiskBaseline(beforeRefresh.Metadata, diskBaseline, auth.Metadata, outerRefreshed || diskRotatedOuter, siwcRefreshed || diskRotatedSIWC)
-	patch.SetUpstreamRefreshed(outerRefreshed || siwcRefreshed)
+	patch := recordPatch(outerRefreshed, siwcRefreshed)
 	patch.SetPartitionErrors(outerErr, siwcErr)
-	patch.SetAllowDiskAPIKeyMetadata(pluginOverrodeDiskAPIKey)
-	auth.CodexRefreshPatch = patch
-	if storage, ok := auth.Storage.(*codexauth.CodexTokenStorage); ok && storage != nil {
-		clonedStorage := *storage
-		clonedStorage.RefreshPatch = patch
-		auth.Storage = &clonedStorage
-	}
 	if diskPath != "" {
 		latestBytes, errReadLatest := os.ReadFile(diskPath)
 		if errReadLatest != nil {
@@ -438,6 +442,7 @@ func (e *CodexExecutor) refreshLocked(ctx context.Context, auth *cliproxyauth.Au
 			return auth, fmt.Errorf("codex executor: persist refreshed credentials to %s: %w", diskPath, errWrite)
 		}
 		auth.Metadata = mergedDisk
+		codexauth.NormalizeDiskSIWC(auth.Metadata)
 	}
 	if siwcRefreshed {
 		log.Debug("SIWC token renewal completed")
@@ -487,10 +492,8 @@ func codexCredsForRequest(ctx context.Context, a *cliproxyauth.Auth, clientHeade
 	if a.Attributes != nil {
 		apiKey = a.Attributes["api_key"]
 	}
-	if apiKey == "" && a.Metadata != nil {
-		if v, ok := a.Metadata["access_token"].(string); ok {
-			apiKey = v
-		}
+	if apiKey == "" {
+		apiKey = firstNonEmptyCodexMetaString(a.Metadata, "access_token", "accessToken")
 	}
 	return
 }

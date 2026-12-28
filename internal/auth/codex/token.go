@@ -166,6 +166,23 @@ func ReplaceOuterCredentialsFromDisk(dst, disk map[string]any) {
 	}
 }
 
+// NormalizeDiskSIWC exposes disk aliases to the SIWC grant and request paths.
+// Keep the stored snapshot in its original spelling until the grant rotates.
+func NormalizeDiskSIWC(metadata map[string]any) {
+	siwc, _ := metadata["siwc"].(map[string]any)
+	if siwc["accessToken"] == nil && siwc["refreshToken"] == nil {
+		return
+	}
+	siwc = cloneStringAnyMap(siwc)
+	for _, pair := range [][2]string{{"access_token", "accessToken"}, {"refresh_token", "refreshToken"}} {
+		if token := firstNonEmptyStringField(siwc, pair[0], pair[1]); token != "" {
+			siwc[pair[0]] = token
+		}
+		delete(siwc, pair[1])
+	}
+	metadata["siwc"] = siwc
+}
+
 // IsCodexOuterCredentialKey reports whether key is an outer Codex credential,
 // expiration, or refresh-timestamp metadata field.
 func IsCodexOuterCredentialKey(key string) bool {
