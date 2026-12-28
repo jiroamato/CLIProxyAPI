@@ -240,16 +240,16 @@ func (e *CodexExecutor) refreshLocked(ctx context.Context, auth *cliproxyauth.Au
 		diskSIWC, _ := diskMap["siwc"].(map[string]any)
 		inSIWC, _ := auth.Metadata["siwc"].(map[string]any)
 		if len(diskSIWC) > 0 {
-			inSIWCRef := firstNonEmptyCodexMetaString(inSIWC, "refresh_token", "refreshToken")
-			inSIWCAcc := firstNonEmptyCodexMetaString(inSIWC, "access_token", "accessToken")
+			inSIWCRef := firstNonEmptyCodexMetaString(inSIWC, "refresh_token")
+			inSIWCAcc := firstNonEmptyCodexMetaString(inSIWC, "access_token")
 			diskSIWCRef := firstNonEmptyCodexMetaString(diskSIWC, "refresh_token", "refreshToken")
 			diskSIWCAcc := firstNonEmptyCodexMetaString(diskSIWC, "access_token", "accessToken")
 			if (diskSIWCRef != "" && diskSIWCRef != inSIWCRef) ||
 				(diskSIWCAcc != "" && diskSIWCAcc != inSIWCAcc) {
 				diskRotatedSIWC = true
-				auth.Metadata["siwc"] = cloneSIWCMap(diskSIWC)
+				auth.Metadata["siwc"] = diskSIWC
+				codexauth.NormalizeDiskSIWC(auth.Metadata)
 			}
-			codexauth.NormalizeDiskSIWC(auth.Metadata)
 		}
 		if diskUse, hasDiskUse := diskMap["use_siwc"]; hasDiskUse {
 			auth.Metadata["use_siwc"] = diskUse
