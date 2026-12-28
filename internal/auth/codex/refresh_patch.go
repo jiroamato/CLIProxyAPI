@@ -107,7 +107,7 @@ func lookupRefreshTokenField(diskBefore, memBefore map[string]any, siwc bool) st
 			}
 			target = nested
 		}
-		if rt, ok := target["refresh_token"].(string); ok && rt != "" {
+		if rt := firstNonEmptyStringField(target, "refresh_token", "refreshToken"); rt != "" {
 			return rt
 		}
 	}
