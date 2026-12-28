@@ -325,7 +325,7 @@ func TestCodexDiskAliasesAuthenticateAfterAdoption(t *testing.T) {
 		}
 	})
 
-	for _, path := range []string{"stage", "refresh", "persist refresh"} {
+	for _, path := range []string{"stage", "refresh", "persist refresh", "rejected grant"} {
 		t.Run(path, func(t *testing.T) {
 			dir := t.TempDir()
 			file := filepath.Join(dir, "codex.json")
@@ -345,6 +345,28 @@ func TestCodexDiskAliasesAuthenticateAfterAdoption(t *testing.T) {
 				},
 			}
 			e := NewCodexExecutor(&config.Config{AuthDir: dir})
+			if path == "rejected grant" {
+				http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					if err := req.ParseForm(); err != nil || req.Form.Get("refresh_token") != "nested-grant" {
+						t.Error("renewal did not submit the adopted grant")
+					}
+					return &http.Response{
+						StatusCode: http.StatusBadRequest, Header: make(http.Header),
+						Body: io.NopCloser(strings.NewReader(`{"error":"invalid_grant"}`)), Request: req,
+					}, nil
+				})
+				previous := a.Clone()
+				got, err := e.Refresh(cliproxyauth.WithForceRefresh(t.Context()), a)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, failure := got.CodexRefreshOutcome()
+				got.ReconcileRenewal(previous, time.Now())
+				if failure == nil || !got.RequiresSignIn || got.RejectedSIWCRefreshToken != "nested-grant" {
+					t.Fatal("rejected disk grant did not require sign-in")
+				}
+				return
+			}
 			if path == "stage" {
 				a.Metadata["access_token"] = "outer"
 				a.Metadata["refresh_token"] = "outer-grant"
