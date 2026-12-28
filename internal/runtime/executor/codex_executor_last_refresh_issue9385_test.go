@@ -293,6 +293,60 @@ func TestCodexExecutorRefreshDiskRotationReplacesCompleteOuterSnapshotWithoutMix
 	})
 }
 
+func TestCodexDiskAliasesAuthenticateAfterAdoption(t *testing.T) {
+	for _, path := range []string{"stage", "refresh", "persist refresh"} {
+		t.Run(path, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "codex.json")
+			disk := `{
+				"type":"codex", "accessToken":"outer", "refreshToken":"outer-grant", "use_siwc":true,
+				"siwc":{"accessToken":"nested", "refreshToken":"nested-grant", "client_id":"client", "expired":"2099-01-01T00:00:00Z"}
+			}`
+			if err := os.WriteFile(file, []byte(disk), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			a := &cliproxyauth.Auth{
+				ID: "codex.json", Provider: "codex",
+				Attributes: map[string]string{cliproxyauth.AttributePath: file},
+				Metadata: map[string]any{
+					"type": "codex", "access_token": "old", "refresh_token": "old-grant", "use_siwc": true,
+					"siwc": map[string]any{"access_token": "old-nested", "refresh_token": "old-nested-grant"},
+				},
+			}
+			e := NewCodexExecutor(&config.Config{AuthDir: dir})
+			if path == "stage" {
+				a.Metadata["access_token"] = "outer"
+				a.Metadata["refresh_token"] = "outer-grant"
+			} else {
+				var err error
+				a, err = e.Refresh(t.Context(), a)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if path != "refresh" {
+				if handled, err := cliproxyauth.StageCodexAuthFile(t.Context(), file, a); err != nil || !handled {
+					t.Fatalf("StageCodexAuthFile = %v, %v", handled, err)
+				}
+			}
+			for agent, want := range map[string]string{"codex_cli_rs/0.180.0": "outer", "other": "nested"} {
+				req, err := http.NewRequest(http.MethodPost, "https://api.openai.com/v1/responses", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("User-Agent", agent)
+				if err := e.PrepareRequest(req, a); err != nil || req.Header.Get("Authorization") != "Bearer "+want {
+					t.Errorf("%s request did not use adopted access token: %v", want, err)
+				}
+			}
+			plan := cliproxyauth.CodexGrantRefreshPlan(a, time.Now(), cliproxyauth.CodexGrantRefreshOptions{Force: true})
+			if !plan.Outer || !plan.SIWC {
+				t.Errorf("missing refresh grants: %+v", plan)
+			}
+		})
+	}
+}
+
 func TestCodexExecutorRefreshDetectsCamelCaseDiskRotationWithoutOverwriting_Issue9385(t *testing.T) {
 	var upstreamCalls int
 	origTransport := http.DefaultTransport
